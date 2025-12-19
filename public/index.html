@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
-    <title>SPYVMERC - Third Person Tactical Shooter</title>
+    <title>DUALEDGE - Choose your edge. Dominate the arena.</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Exo+2:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -17,6 +17,8 @@
         <!-- 3D Lobby Scene Background -->
         <div class="lobby-bg">
             <canvas id="lobby-canvas"></canvas>
+            <div class="lobby-vignette"></div>
+            <div class="character-spotlight-glow"></div>
         </div>
         
         <!-- Top Navigation Bar -->
@@ -37,15 +39,21 @@
                 </button>
             </div>
             
-            <!-- Right Side - Credits & Profile -->
+            <!-- Right Side - Currencies & Profile -->
             <div class="lobby-top-right">
                 <button class="lobby-nav-btn" id="btn-leaderboard">
                     <span class="nav-icon">🏆</span>
                     <span class="nav-label">RANKS</span>
                 </button>
-                <div class="credits-display">
-                    <span class="credits-icon">💎</span>
-                    <span class="credits-amount" id="menu-credits">1000</span>
+                <div class="currency-displays">
+                    <div class="currency-display coins">
+                        <span class="currency-icon">🪙</span>
+                        <span class="currency-amount coins-amount" id="menu-coins">1000</span>
+                    </div>
+                    <div class="currency-display diamonds">
+                        <span class="currency-icon">💎</span>
+                        <span class="currency-amount diamonds-amount" id="menu-diamonds">50</span>
+                    </div>
                 </div>
                 <button class="account-btn" id="btn-account">
                     <span class="account-avatar" id="account-avatar">👤</span>
@@ -61,7 +69,7 @@
                 <div class="modal-header">
                     <h2 class="modal-title" id="auth-modal-title">LOGIN</h2>
                 </div>
-                <div class="modal-tabs">
+                <div class="modal-tabs" id="auth-tabs">
                     <button class="modal-tab active" id="tab-login">LOGIN</button>
                     <button class="modal-tab" id="tab-register">REGISTER</button>
                 </div>
@@ -98,7 +106,59 @@
                     <p class="auth-error hidden" id="register-error"></p>
                 </form>
                 
-                <div class="auth-footer">
+                <!-- Profile Management (when logged in) -->
+                <div class="auth-form hidden" id="profile-form">
+                    <div class="profile-header">
+                        <div class="profile-avatar-section">
+                            <div class="profile-avatar-display" id="profile-avatar-display">👤</div>
+                            <div class="avatar-picker" id="avatar-picker">
+                                <span class="avatar-option" data-avatar="👤">👤</span>
+                                <span class="avatar-option" data-avatar="⚔️">⚔️</span>
+                                <span class="avatar-option" data-avatar="🎮">🎮</span>
+                                <span class="avatar-option" data-avatar="🎯">🎯</span>
+                                <span class="avatar-option" data-avatar="💀">💀</span>
+                                <span class="avatar-option" data-avatar="🔥">🔥</span>
+                                <span class="avatar-option" data-avatar="⚡">⚡</span>
+                                <span class="avatar-option" data-avatar="🌟">🌟</span>
+                                <span class="avatar-option" data-avatar="🎪">🎪</span>
+                                <span class="avatar-option" data-avatar="🦊">🦊</span>
+                                <span class="avatar-option" data-avatar="🐺">🐺</span>
+                                <span class="avatar-option" data-avatar="🦅">🦅</span>
+                            </div>
+                        </div>
+                        <div class="profile-info">
+                            <span class="profile-username" id="profile-username">Username</span>
+                            <span class="profile-email" id="profile-email">email@example.com</span>
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="profile-displayname">Display Name</label>
+                        <input type="text" id="profile-displayname" placeholder="Enter display name" maxlength="20">
+                        <span class="form-hint">This is your in-game name. Must be unique.</span>
+                    </div>
+                    
+                    <div class="form-divider">
+                        <span>Change Password</span>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="profile-current-password">Current Password</label>
+                        <input type="password" id="profile-current-password" placeholder="Enter current password">
+                    </div>
+                    <div class="form-group">
+                        <label for="profile-new-password">New Password</label>
+                        <input type="password" id="profile-new-password" placeholder="Enter new password (min 6 chars)" minlength="6">
+                    </div>
+                    
+                    <p class="auth-error hidden" id="profile-error"></p>
+                    <p class="auth-success hidden" id="profile-success"></p>
+                    
+                    <button type="button" class="btn btn-primary btn-full" id="btn-save-profile">SAVE CHANGES</button>
+                    <button type="button" class="btn btn-danger btn-full" id="btn-logout">LOGOUT</button>
+                </div>
+                
+                <div class="auth-footer" id="auth-footer">
                     <button class="btn btn-ghost btn-small" id="btn-play-guest">Continue as Guest</button>
                 </div>
             </div>
@@ -137,30 +197,38 @@
                 <div class="season-info">
                     <span class="season-chapter">SEASON 1</span>
                     <h2 class="season-title">DUALEDGE</h2>
-                    <div class="player-level">
+                    <div class="player-level-section">
+                        <div class="level-badge-row">
                         <span class="level-badge">LVL</span>
                         <span class="level-number" id="player-level">1</span>
+                        </div>
+                        <div class="xp-progress-container">
+                            <div class="xp-progress-bar">
+                                <div class="xp-progress-fill" id="xp-progress-fill"></div>
+                            </div>
+                            <span class="xp-text" id="xp-progress-text">0/100 XP</span>
+                        </div>
                     </div>
                 </div>
                 
                 <div class="quick-actions">
                     <h3 class="section-label">QUICK CHALLENGES</h3>
                     <div class="challenge-list" id="challenge-list">
-                        <div class="challenge-item">
+                        <div class="challenge-item" id="challenge-kills" data-challenge="kills">
                             <span class="challenge-icon">🎯</span>
                             <div class="challenge-info">
                                 <span class="challenge-name">Get 5 Eliminations</span>
                                 <span class="challenge-reward">+100 XP</span>
                             </div>
-                            <span class="challenge-progress">0/5</span>
+                            <span class="challenge-progress" id="challenge-kills-progress">0/5</span>
                         </div>
-                        <div class="challenge-item">
+                        <div class="challenge-item" id="challenge-wins" data-challenge="wins">
                             <span class="challenge-icon">💀</span>
                             <div class="challenge-info">
                                 <span class="challenge-name">Win a Match</span>
                                 <span class="challenge-reward">+250 XP</span>
                             </div>
-                            <span class="challenge-progress">0/1</span>
+                            <span class="challenge-progress" id="challenge-wins-progress">0/1</span>
                         </div>
                     </div>
                 </div>
@@ -170,7 +238,7 @@
             <div class="lobby-center">
                 <!-- Player Name Tag (above character) -->
                 <div class="player-name-tag" id="player-name-tag">
-                    <input type="text" id="player-name" placeholder="ENTER NAME" maxlength="16">
+                    <span class="player-name-display" id="player-name">PLAYER</span>
                     <span class="player-status" id="player-status">NOT READY</span>
                 </div>
                 
@@ -274,6 +342,7 @@
             <!-- Right - Play Button with Queue Status -->
             <div class="lobby-bottom-right">
                 <div class="matchmaking-container" id="matchmaking-container">
+                    <button class="btn btn-ghost hidden" id="btn-leave-party">LEAVE PARTY</button>
                     <button class="btn btn-matchmaking" id="btn-play">
                         <div class="matchmaking-content" id="matchmaking-content">
                             <span class="matchmaking-icon" id="matchmaking-icon">▶</span>
@@ -357,30 +426,11 @@
         </div>
     </div>
 
-    <!-- Shop Screen -->
+    <!-- Shop Screen - Full Page Redesign -->
     <div id="shop-screen" class="screen">
-        <div class="screen-bg cyber-bg"></div>
+        <div class="screen-bg shop-bg"></div>
         <div class="shop-content">
-            <div class="shop-header">
-                <h2 class="screen-title">ARMORY</h2>
-                <div class="credits-display large">
-                    <span class="credits-icon">💎</span>
-                    <span class="credits-amount" id="shop-credits">1000</span>
-                </div>
-            </div>
-            
-            <div class="shop-tabs">
-                <button class="shop-tab active" data-tab="abilities">ABILITIES</button>
-                <button class="shop-tab" data-tab="weapons">WEAPONS</button>
-                <button class="shop-tab" data-tab="skins">SKINS</button>
-                <button class="shop-tab" data-tab="crates">CRATES</button>
-            </div>
-            
-            <div class="shop-grid" id="shop-grid">
-                <!-- Shop items populated by JS -->
-            </div>
-            
-            <button class="btn btn-secondary shop-back" id="btn-back-shop">← BACK TO MENU</button>
+            <!-- Content populated dynamically by UIManager.populateShop() -->
         </div>
     </div>
 
@@ -658,6 +708,92 @@
             <button class="btn btn-secondary" id="btn-quit">QUIT</button>
         </div>
         
+        <!-- Scoreboard Overlay (Tab key) -->
+        <div class="scoreboard-overlay" id="scoreboard-overlay">
+            <div class="scoreboard-container">
+                <div class="scoreboard-header">
+                    <h2 class="scoreboard-title" id="scoreboard-title">SCOREBOARD</h2>
+                    <div class="scoreboard-mode" id="scoreboard-mode">FREE FOR ALL</div>
+                </div>
+                
+                <!-- FFA Scoreboard -->
+                <div class="scoreboard-ffa" id="scoreboard-ffa">
+                    <table class="scoreboard-table">
+                        <thead>
+                            <tr>
+                                <th class="col-rank">#</th>
+                                <th class="col-player">PLAYER</th>
+                                <th class="col-kills">K</th>
+                                <th class="col-deaths">D</th>
+                                <th class="col-assists">A</th>
+                                <th class="col-score">SCORE</th>
+                                <th class="col-level">LVL</th>
+                                <th class="col-tier">RANK</th>
+                            </tr>
+                        </thead>
+                        <tbody id="scoreboard-ffa-body">
+                            <!-- Populated by JS -->
+                        </tbody>
+                    </table>
+                </div>
+                
+                <!-- Team Scoreboard -->
+                <div class="scoreboard-teams hidden" id="scoreboard-teams">
+                    <!-- Team 1 (Spies) -->
+                    <div class="scoreboard-team team-spies">
+                        <div class="team-header">
+                            <span class="team-name">SPIES</span>
+                            <span class="team-score" id="scoreboard-spies-score">0</span>
+                        </div>
+                        <table class="scoreboard-table">
+                            <thead>
+                                <tr>
+                                    <th class="col-player">PLAYER</th>
+                                    <th class="col-kills">K</th>
+                                    <th class="col-deaths">D</th>
+                                    <th class="col-assists">A</th>
+                                    <th class="col-score">SCORE</th>
+                                    <th class="col-level">LVL</th>
+                                    <th class="col-tier">RANK</th>
+                                </tr>
+                            </thead>
+                            <tbody id="scoreboard-spies-body">
+                                <!-- Populated by JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <!-- Team 2 (Mercs) -->
+                    <div class="scoreboard-team team-mercs">
+                        <div class="team-header">
+                            <span class="team-name">MERCS</span>
+                            <span class="team-score" id="scoreboard-mercs-score">0</span>
+                        </div>
+                        <table class="scoreboard-table">
+                            <thead>
+                                <tr>
+                                    <th class="col-player">PLAYER</th>
+                                    <th class="col-kills">K</th>
+                                    <th class="col-deaths">D</th>
+                                    <th class="col-assists">A</th>
+                                    <th class="col-score">SCORE</th>
+                                    <th class="col-level">LVL</th>
+                                    <th class="col-tier">RANK</th>
+                                </tr>
+                            </thead>
+                            <tbody id="scoreboard-mercs-body">
+                                <!-- Populated by JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                
+                <div class="scoreboard-footer">
+                    <span class="scoreboard-hint">Hold TAB to view scoreboard</span>
+                </div>
+            </div>
+        </div>
+        
         <!-- Death Screen Overlay -->
         <div class="death-screen" id="death-screen">
             <div class="death-content">
@@ -775,7 +911,7 @@
     <script src="/js/CameraController.js"></script>
     <script src="/js/DebugTools.js"></script>
     <script src="/js/MapSystem.js"></script>
-    <!-- PartySystem and LobbyScene are ES modules imported in UIManager.js -->
+    <!-- PartySystem, LobbyScene, ProgressionSystem are ES modules imported in main.js -->
     
     <!-- Main Entry Point -->
     <script type="module" src="/js/main.js"></script>

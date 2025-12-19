@@ -220,6 +220,14 @@ export class NetworkManager {
             this.app.returnToLobby();
         });
         
+        // Game state updates (includes player stats for scoreboard)
+        this.socket.on('gameStateUpdate', (data) => {
+            if (this.app.currentGameState) {
+                // Merge updated player stats into game state
+                this.app.currentGameState = { ...this.app.currentGameState, ...data };
+            }
+        });
+        
         // ==================== COMBAT EVENTS ====================
         
         this.socket.on('projectileFired', (data) => {

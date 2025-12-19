@@ -468,6 +468,12 @@ export class Game {
         if (keyIndex !== -1 && this.inventory.weapons.includes(weaponNames[keyIndex])) {
             this.switchWeapon(weaponNames[keyIndex]);
         }
+        
+        // Scoreboard (Tab key - show while held)
+        if (e.code === 'Tab') {
+            e.preventDefault();
+            this.showScoreboard();
+        }
     }
     
     cycleWeaponSlot() {
@@ -484,6 +490,11 @@ export class Game {
             this.stopADS();
         } else if (!kb && e.code === 'KeyE') {
             this.stopADS();
+        }
+        
+        // Hide scoreboard when Tab is released
+        if (e.code === 'Tab') {
+            this.hideScoreboard();
         }
     }
     
@@ -528,7 +539,10 @@ export class Game {
             rotation: 0,
             health: 100,
             kills: 0,
-            deaths: 0
+            deaths: 0,
+            assists: 0,
+            captures: 0,
+            hillTime: 0
         };
         
         // Store current map ID
@@ -2067,6 +2081,283 @@ export class Game {
         }
     }
     
+    // ==================== SCOREBOARD ====================
+    
+    showScoreboard() {
+        const overlay = document.getElementById('scoreboard-overlay');
+        if (!overlay) return;
+        
+        overlay.classList.add('active');
+        this.updateScoreboardData();
+    }
+    
+    hideScoreboard() {
+        const overlay = document.getElementById('scoreboard-overlay');
+        if (overlay) {
+            overlay.classList.remove('active');
+        }
+    }
+    
+    updateScoreboardData() {
+        if (!this.app) return;
+        
+        const gameState = this.app.currentGameState;
+        const gameMode = gameState?.gameMode || 'ffa';
+        const isTeamMode = gameMode !== 'ffa';
+        
+        // Update header
+        const titleEl = document.getElementById('scoreboard-title');
+        const modeEl = document.getElementById('scoreboard-mode');
+        const gameModeNames = {
+            ffa: 'FREE FOR ALL',
+            tdm: 'TEAM DEATHMATCH',
+            ctf: 'CAPTURE THE FLAG',
+            koth: 'KING OF THE HILL'
+        };
+        
+        if (modeEl) {
+            modeEl.textContent = gameModeNames[gameMode] || gameMode.toUpperCase();
+        }
+        
+        // Show/hide appropriate scoreboard
+        const ffaBoard = document.getElementById('scoreboard-ffa');
+        const teamBoard = document.getElementById('scoreboard-teams');
+        
+        if (isTeamMode) {
+            ffaBoard?.classList.add('hidden');
+            teamBoard?.classList.remove('hidden');
+            this.updateTeamScoreboard(gameState);
+        } else {
+            ffaBoard?.classList.remove('hidden');
+            teamBoard?.classList.add('hidden');
+            this.updateFFAScoreboard(gameState);
+        }
+    }
+    
+    updateFFAScoreboard(gameState) {
+        const tbody = document.getElementById('scoreboard-ffa-body');
+        if (!tbody) return;
+        
+        // Collect all players (local + remote)
+        const allPlayers = this.collectAllPlayers(gameState);
+        
+        // Sort by kills (descending), then by deaths (ascending)
+        allPlayers.sort((a, b) => {
+            if (b.kills !== a.kills) return b.kills - a.kills;
+            return a.deaths - b.deaths;
+        });
+        
+        // Generate table rows
+        tbody.innerHTML = allPlayers.map((player, index) => {
+            const isMe = player.isLocal;
+            const rankClass = index === 0 ? 'gold' : index === 1 ? 'silver' : index === 2 ? 'bronze' : 'default';
+            const tierInfo = this.getRankTier(player.elo || 1000);
+            
+            return `
+                <tr class="${isMe ? 'is-me' : ''}">
+                    <td class="col-rank">
+                        <span class="rank-badge ${rankClass}">${index + 1}</span>
+                    </td>
+                    <td class="col-player">
+                        <div class="player-cell">
+                            <span class="player-avatar">${player.avatar || '👤'}</span>
+                            <span class="player-name ${!player.alive ? 'is-dead' : ''}">${this.escapeHtml(player.name)}</span>
+                        </div>
+                    </td>
+                    <td class="col-kills"><span class="stat-cell kills">${player.kills}</span></td>
+                    <td class="col-deaths"><span class="stat-cell deaths">${player.deaths}</span></td>
+                    <td class="col-assists"><span class="stat-cell assists">${player.assists}</span></td>
+                    <td class="col-score"><span class="stat-cell score">${player.score}</span></td>
+                    <td class="col-level">${player.level || 1}</td>
+                    <td class="col-tier">
+                        <span class="tier-badge ${tierInfo.class}">${tierInfo.icon} ${tierInfo.name}</span>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+    
+    updateTeamScoreboard(gameState) {
+        // Update team scores
+        const spiesScoreEl = document.getElementById('scoreboard-spies-score');
+        const mercsScoreEl = document.getElementById('scoreboard-mercs-score');
+        
+        if (spiesScoreEl && gameState?.scores) {
+            spiesScoreEl.textContent = gameState.scores.spies || 0;
+        }
+        if (mercsScoreEl && gameState?.scores) {
+            mercsScoreEl.textContent = gameState.scores.mercs || 0;
+        }
+        
+        // Collect all players
+        const allPlayers = this.collectAllPlayers(gameState);
+        
+        // Separate into teams
+        const spies = allPlayers.filter(p => p.team === 'spy');
+        const mercs = allPlayers.filter(p => p.team === 'merc');
+        
+        // Sort each team by kills
+        spies.sort((a, b) => b.kills - a.kills);
+        mercs.sort((a, b) => b.kills - a.kills);
+        
+        // Update team tables
+        this.updateTeamTable('scoreboard-spies-body', spies);
+        this.updateTeamTable('scoreboard-mercs-body', mercs);
+    }
+    
+    updateTeamTable(tbodyId, players) {
+        const tbody = document.getElementById(tbodyId);
+        if (!tbody) return;
+        
+        tbody.innerHTML = players.map(player => {
+            const isMe = player.isLocal;
+            const tierInfo = this.getRankTier(player.elo || 1000);
+            
+            return `
+                <tr class="${isMe ? 'is-me' : ''}">
+                    <td class="col-player">
+                        <div class="player-cell">
+                            <span class="player-avatar">${player.avatar || '👤'}</span>
+                            <span class="player-name ${!player.alive ? 'is-dead' : ''}">${this.escapeHtml(player.name)}</span>
+                        </div>
+                    </td>
+                    <td class="col-kills"><span class="stat-cell kills">${player.kills}</span></td>
+                    <td class="col-deaths"><span class="stat-cell deaths">${player.deaths}</span></td>
+                    <td class="col-assists"><span class="stat-cell assists">${player.assists}</span></td>
+                    <td class="col-score"><span class="stat-cell score">${player.score}</span></td>
+                    <td class="col-level">${player.level || 1}</td>
+                    <td class="col-tier">
+                        <span class="tier-badge ${tierInfo.class}">${tierInfo.icon} ${tierInfo.name}</span>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+        
+        // If no players, show empty state
+        if (players.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted);">No players</td></tr>';
+        }
+    }
+    
+    collectAllPlayers(gameState) {
+        const players = [];
+        const mySocketId = this.app?.network?.socket?.id;
+        
+        // Use gameState.players as primary source if available
+        if (gameState?.players && Array.isArray(gameState.players)) {
+            gameState.players.forEach(p => {
+                const isLocal = p.id === mySocketId;
+                const remotePlayer = !isLocal ? this.otherPlayers.get(p.id) : null;
+                
+                players.push({
+                    id: p.id,
+                    name: isLocal ? (this.app?.playerName || p.name || 'You') : (p.name || remotePlayer?.name || 'Player'),
+                    avatar: p.avatar || (isLocal ? this.app?.auth?.getUser()?.avatar : null) || '👤',
+                    team: p.team,
+                    kills: p.kills || 0,
+                    deaths: p.deaths || 0,
+                    assists: p.assists || 0,
+                    score: p.score || this.calculateScore(p),
+                    level: p.level || 1,
+                    elo: p.rank || 1000,
+                    alive: p.alive !== false,
+                    isLocal: isLocal
+                });
+            });
+            
+            // If local player isn't in gameState yet but we have it, add it
+            if (this.player && !players.find(p => p.id === mySocketId)) {
+                players.push({
+                    id: mySocketId,
+                    name: this.app?.playerName || 'You',
+                    avatar: this.app?.auth?.getUser()?.avatar || '👤',
+                    team: this.player.team,
+                    kills: this.player.kills || 0,
+                    deaths: this.player.deaths || 0,
+                    assists: this.player.assists || 0,
+                    score: this.calculateScore(this.player),
+                    level: this.app?.progression?.level || 1,
+                    elo: this.app?.ui?.playerRank?.elo || 1000,
+                    alive: !this.isDead,
+                    isLocal: true
+                });
+            }
+        } else {
+            // Fallback to local data if gameState is missing
+            if (this.player) {
+                players.push({
+                    id: mySocketId,
+                    name: this.app?.playerName || 'You',
+                    avatar: this.app?.auth?.getUser()?.avatar || '👤',
+                    team: this.player.team,
+                    kills: this.player.kills || 0,
+                    deaths: this.player.deaths || 0,
+                    assists: this.player.assists || 0,
+                    score: this.calculateScore(this.player),
+                    level: this.app?.progression?.level || 1,
+                    elo: this.app?.ui?.playerRank?.elo || 1000,
+                    alive: !this.isDead,
+                    isLocal: true
+                });
+            }
+            
+            for (const [id, player] of this.otherPlayers) {
+                players.push({
+                    id: id,
+                    name: player.name || `Player`,
+                    avatar: '👤',
+                    team: player.team,
+                    kills: player.kills || 0,
+                    deaths: player.deaths || 0,
+                    assists: player.assists || 0,
+                    score: this.calculateScore(player),
+                    level: 1,
+                    elo: 1000,
+                    alive: !player.isDead,
+                    isLocal: false
+                });
+            }
+        }
+        
+        return players;
+    }
+    
+    calculateScore(player) {
+        // Score formula: kills * 100 + assists * 50 - deaths * 25 + captures * 200 + hillTime
+        const kills = player?.kills || 0;
+        const assists = player?.assists || 0;
+        const deaths = player?.deaths || 0;
+        const captures = player?.captures || 0;
+        const hillTime = player?.hillTime || 0;
+        
+        return kills * 100 + assists * 50 + captures * 200 + hillTime - deaths * 25;
+    }
+    
+    getRankTier(elo) {
+        const tiers = [
+            { name: 'Champion', minElo: 3500, icon: '🏆', class: 'champion' },
+            { name: 'Master', minElo: 3000, icon: '👑', class: 'master' },
+            { name: 'Diamond', minElo: 2500, icon: '💠', class: 'diamond' },
+            { name: 'Platinum', minElo: 2000, icon: '💎', class: 'platinum' },
+            { name: 'Gold', minElo: 1500, icon: '🥇', class: 'gold' },
+            { name: 'Silver', minElo: 1000, icon: '🥈', class: 'silver' },
+            { name: 'Bronze', minElo: 0, icon: '🥉', class: 'bronze' }
+        ];
+        
+        for (const tier of tiers) {
+            if (elo >= tier.minElo) {
+                return tier;
+            }
+        }
+        return tiers[tiers.length - 1];
+    }
+    
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+    
     // ==================== DEBUG ====================
     
     toggleHitboxDebug() {
@@ -2506,6 +2797,11 @@ export class Game {
             this.app.ui.showDeathScreen(killerName, this.respawnCountdown);
         }
         
+        // Update progression system
+        if (this.app.progression) {
+            this.app.progression.recordDeath();
+        }
+        
         // Add kill feed entry
         if (this.app.ui) {
             this.app.ui.addKillFeedEntry(killerName, this.player.name);
@@ -2649,6 +2945,14 @@ export class Game {
                 this.app.ui.updateKD(this.player.kills, this.player.deaths);
                 this.app.ui.showKillNotification();
                 this.app.ui.updateKills(this.player.kills);
+            }
+            // Update progression system
+            if (this.app.progression) {
+                this.app.progression.recordKill();
+                // Check for headshot (if data includes it)
+                if (data.headshot) {
+                    this.app.progression.recordHeadshot();
+                }
             }
         }
         

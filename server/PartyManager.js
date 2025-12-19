@@ -136,11 +136,14 @@ class PartyManager {
             return { success: true };
         }
         
-        // If leader left, assign new leader
+        // If leader left, assign new leader at random
         if (wasLeader && party.members.length > 0) {
-            party.members[0].isLeader = true;
-            party.leaderId = party.members[0].id;
-            console.log(`👑 New leader assigned in ${partyCode}: ${party.members[0].name}`);
+            const randomIndex = Math.floor(Math.random() * party.members.length);
+            const newLeader = party.members[randomIndex];
+            newLeader.isLeader = true;
+            newLeader.ready = true; // Leaders are always ready
+            party.leaderId = newLeader.id;
+            console.log(`👑 New random leader assigned in ${partyCode}: ${newLeader.name}`);
         }
         
         // Reassign slots

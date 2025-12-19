@@ -25,9 +25,9 @@ sudo -u postgres psql << EOF
 DO \$\$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'dualedge') THEN
-        CREATE ROLE dualedge WITH LOGIN PASSWORD 'dualedge_secure_pass_2025';
+        CREATE ROLE dualedge WITH LOGIN PASSWORD 'dualedge_secure_pass_2025*';
     ELSE
-        ALTER ROLE dualedge WITH PASSWORD 'dualedge_secure_pass_2025';
+        ALTER ROLE dualedge WITH PASSWORD 'dualedge_secure_pass_2025*';
     END IF;
 END
 \$\$;
@@ -52,7 +52,7 @@ echo "  Host: localhost"
 echo "  Port: 5432"
 echo "  Database: dualedge"
 echo "  User: dualedge"
-echo "  Password: dualedge_secure_pass_2025"
+echo "  Password: dualedge_secure_pass_2025*"
 echo ""
 echo "Next steps:"
 echo "1. Update your .env file with these credentials"

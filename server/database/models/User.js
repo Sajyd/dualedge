@@ -52,8 +52,22 @@ class User {
         return result.rows[0];
     }
     
+    static async findByDisplayName(displayName) {
+        const result = await query(`
+            SELECT * FROM users WHERE LOWER(display_name) = LOWER($1)
+        `, [displayName]);
+        return result.rows[0];
+    }
+    
     static async verifyPassword(user, password) {
         return await bcrypt.compare(password, user.password_hash);
+    }
+    
+    static async updatePassword(userId, newPassword) {
+        const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+        await query(`
+            UPDATE users SET password_hash = $2 WHERE id = $1
+        `, [userId, passwordHash]);
     }
     
     static async updateLastLogin(userId) {
@@ -111,7 +125,7 @@ class User {
     static async getProfile(userId) {
         const result = await query(`
             SELECT 
-                id, username, display_name, avatar_url,
+                id, username, email, display_name, avatar_url,
                 level, experience, credits, premium_currency,
                 rank_points, rank_tier, peak_rank_points,
                 total_kills, total_deaths, total_wins, total_losses, total_matches,
@@ -279,6 +293,31 @@ class User {
         const result = await query(`
             UPDATE users SET credits = credits + $2 WHERE id = $1 RETURNING credits
         `, [userId, amount]);
+        
+        return result.rows[0];
+    }
+    
+    static async addWins(userId, amount) {
+        const result = await query(`
+            UPDATE users SET total_wins = total_wins + $2 WHERE id = $1 RETURNING total_wins
+        `, [userId, amount]);
+        
+        return result.rows[0];
+    }
+    
+    static async addExperience(userId, amount) {
+        const result = await query(`
+            UPDATE users SET experience = experience + $2 WHERE id = $1 RETURNING experience, level
+        `, [userId, amount]);
+        
+        const user = result.rows[0];
+        if (user) {
+            // Recalculate level based on new experience
+            const newLevel = this.getLevelFromXp(user.experience);
+            if (newLevel !== user.level) {
+                await query(`UPDATE users SET level = $2 WHERE id = $1`, [userId, newLevel]);
+            }
+        }
         
         return result.rows[0];
     }

@@ -62,8 +62,15 @@ export class AuthManager {
                 throw new Error(data.error || 'Registration failed');
             }
             
-            this.saveSession(data.token, data.user);
-            return { success: true, user: data.user };
+            // Normalize user data to include avatar and email
+            const user = {
+                ...data.user,
+                avatar: data.user.avatarUrl || data.user.avatar || '👤',
+                email: email
+            };
+            
+            this.saveSession(data.token, user);
+            return { success: true, user };
         } catch (error) {
             console.error('Registration error:', error);
             return { success: false, error: error.message };
@@ -84,8 +91,15 @@ export class AuthManager {
                 throw new Error(data.error || 'Login failed');
             }
             
-            this.saveSession(data.token, data.user);
-            return { success: true, user: data.user };
+            // Normalize user data to include avatar and email
+            const user = {
+                ...data.user,
+                avatar: data.user.avatarUrl || data.user.avatar || '👤',
+                email: data.user.email || ''
+            };
+            
+            this.saveSession(data.token, user);
+            return { success: true, user };
         } catch (error) {
             console.error('Login error:', error);
             return { success: false, error: error.message };
@@ -152,6 +166,53 @@ export class AuthManager {
         } catch (error) {
             console.error('Profile fetch error:', error);
             return null;
+        }
+    }
+    
+    async updateProfile({ displayName, avatar, currentPassword, newPassword }) {
+        if (!this.token) {
+            return { success: false, error: 'Not logged in' };
+        }
+        
+        try {
+            const body = {};
+            if (displayName !== undefined) body.displayName = displayName;
+            if (avatar !== undefined) body.avatar = avatar;
+            if (currentPassword && newPassword) {
+                body.currentPassword = currentPassword;
+                body.newPassword = newPassword;
+            }
+            
+            const response = await fetch('/api/auth/profile', {
+                method: 'PUT',
+                headers: { 
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${this.token}` 
+                },
+                body: JSON.stringify(body)
+            });
+            
+            const data = await response.json();
+            
+            if (!response.ok) {
+                return { success: false, error: data.error || 'Update failed' };
+            }
+            
+            // Update local user data
+            if (data.profile) {
+                this.user = {
+                    ...this.user,
+                    displayName: data.profile.display_name || data.profile.displayName,
+                    avatar: data.profile.avatar || data.profile.avatar_url,
+                    email: data.profile.email
+                };
+                localStorage.setItem('dualedge_user', JSON.stringify(this.user));
+            }
+            
+            return { success: true, profile: data.profile };
+        } catch (error) {
+            console.error('Update profile error:', error);
+            return { success: false, error: 'Failed to update profile' };
         }
     }
     

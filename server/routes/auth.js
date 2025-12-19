@@ -122,6 +122,7 @@ router.post('/login', async (req, res) => {
             user: {
                 id: profile.id,
                 username: profile.username,
+                email: user.email,
                 displayName: profile.display_name,
                 avatarUrl: profile.avatar_url,
                 level: profile.level,
@@ -248,10 +249,52 @@ router.put('/profile', async (req, res) => {
             return res.status(401).json({ error: 'Invalid token.' });
         }
         
-        const { displayName, avatarUrl, settings, equippedLoadout } = req.body;
+        const { displayName, avatar, avatarUrl, settings, equippedLoadout, currentPassword, newPassword } = req.body;
+        
+        // Handle password change
+        if (currentPassword && newPassword) {
+            // Get current user to verify password
+            const currentUser = await User.findById(session.user_id);
+            if (!currentUser) {
+                return res.status(404).json({ error: 'User not found.' });
+            }
+            
+            // Verify current password
+            const validPassword = await User.verifyPassword(currentUser, currentPassword);
+            if (!validPassword) {
+                return res.status(401).json({ error: 'Current password is incorrect.' });
+            }
+            
+            // Validate new password
+            if (!isValidPassword(newPassword)) {
+                return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+            }
+            
+            // Update password
+            await User.updatePassword(session.user_id, newPassword);
+        }
         
         const updates = {};
-        if (displayName) updates.display_name = displayName.substring(0, 32);
+        
+        // Handle display name with uniqueness check
+        if (displayName !== undefined) {
+            const trimmedName = displayName.trim().substring(0, 20);
+            
+            if (trimmedName.length < 3) {
+                return res.status(400).json({ error: 'Display name must be at least 3 characters.' });
+            }
+            
+            // Check if display name is taken by another user
+            const existingUser = await User.findByDisplayName(trimmedName);
+            if (existingUser && existingUser.id !== session.user_id) {
+                return res.status(409).json({ error: 'This display name is already taken.' });
+            }
+            
+            updates.display_name = trimmedName;
+        }
+        
+        // Handle avatar (emoji or URL)
+        if (avatar) updates.avatar_url = avatar;
         if (avatarUrl) updates.avatar_url = avatarUrl;
         if (settings) updates.settings = settings;
         if (equippedLoadout) updates.equipped_loadout = equippedLoadout;
@@ -294,6 +337,55 @@ router.post('/guest', async (req, res) => {
     } catch (error) {
         console.error('Guest login error:', error);
         res.status(500).json({ error: 'Guest login failed.' });
+    }
+});
+
+// ==================== MERGE GUEST STATS ====================
+router.post('/merge-guest-stats', async (req, res) => {
+    try {
+        const token = req.headers.authorization?.replace('Bearer ', '');
+        
+        if (!token) {
+            return res.status(401).json({ error: 'Authentication required.' });
+        }
+        
+        const session = await User.verifySession(token);
+        if (!session) {
+            return res.status(401).json({ error: 'Invalid token.' });
+        }
+        
+        const { kills, deaths, wins, matches, experience } = req.body;
+        
+        // Add guest stats to user's existing stats
+        if (kills > 0 || deaths > 0 || wins > 0 || matches > 0 || experience > 0) {
+            await User.updateStats(session.user_id, {
+                kills: kills || 0,
+                deaths: deaths || 0,
+                won: false, // Don't count as a win for this merge
+                playtime: 0,
+                experience: experience || 0,
+                credits: 0,
+                rankChange: 0
+            });
+            
+            // Update total wins separately if any
+            if (wins > 0) {
+                await User.addWins(session.user_id, wins);
+            }
+        }
+        
+        // Get updated profile
+        const profile = await User.getProfile(session.user_id);
+        
+        res.json({ 
+            success: true, 
+            message: 'Guest stats merged successfully',
+            profile 
+        });
+        
+    } catch (error) {
+        console.error('Merge guest stats error:', error);
+        res.status(500).json({ error: 'Failed to merge guest stats.' });
     }
 });
 

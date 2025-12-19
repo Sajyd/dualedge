@@ -1,19 +1,23 @@
 // DUALEDGE - Main Entry Point
+// Version: 2.0 - Added progression system
 import { Game } from './Game.js';
 import { UIManager } from './UIManager.js';
 import { NetworkManager } from './NetworkManager.js';
 import { AuthManager } from './AuthManager.js';
 import { PartySystem } from './PartySystem.js';
+import { ProgressionSystem } from './ProgressionSystem.js';
 
 class DualEdge {
     constructor() {
         this.game = null;
         this.auth = new AuthManager(this);
+        this.progression = new ProgressionSystem(this);
         this.ui = new UIManager(this);
         this.network = new NetworkManager(this);
         this.party = new PartySystem(this);
         
         this.currentRoom = null;
+        this.currentGameState = null; // Current game state for scoreboard
         this.player = null;
         this.playerName = '';
         this.selectedAbilities = ['doubleJump', 'dash']; // Default abilities
@@ -30,18 +34,6 @@ class DualEdge {
     init() {
         console.log('⚡ DUALEDGE initializing...');
         
-        // Load saved player name or use auth name
-        if (this.auth.isLoggedIn()) {
-            this.playerName = this.auth.getDisplayName();
-        } else {
-            this.playerName = localStorage.getItem('dualedge_name') || '';
-        }
-        
-        const nameInput = document.getElementById('player-name');
-        if (nameInput && this.playerName) {
-            nameInput.value = this.playerName;
-        }
-        
         // Connect to server
         this.network.connect();
         
@@ -55,6 +47,8 @@ class DualEdge {
         setTimeout(() => {
             this.ui.showScreen('menu');
             this.ui.updateAccountUI();
+            this.ui.updatePlayerNameDisplay(); // Initialize player name (auto-generates for guests)
+            this.progression.updateUI(); // Initialize progression display
             // Initialize party system after socket is connected
             this.party.initialize();
         }, 1500);
@@ -144,17 +138,9 @@ class DualEdge {
             team: data.team || 'ffa'
         };
         
-        // Go directly to game - skip lobby
-        this.ui.showScreen('game');
-        this.startGame({
-            roomId: data.roomId,
-            gameMode: data.gameMode,
-            mapId: data.mapId,
-            mapName: data.mapName,
-            team: data.team,
-            players: data.players,
-            inProgress: data.inProgress
-        });
+        // IMPORTANT: Actually join the server-side game room!
+        // This registers us with the GameRoom so we can see other players
+        this.network.joinMatch(data.roomId, this.playerName, data.team);
     }
     
     /**
@@ -253,6 +239,10 @@ class DualEdge {
     
     startGame(gameState) {
         console.log('🎮 Starting game with state:', gameState);
+        
+        // Store game state for scoreboard access
+        this.currentGameState = gameState;
+        
         this.ui.showScreen('game');
         
         // Initialize Three.js game
@@ -448,6 +438,14 @@ class DualEdge {
             isWinner = data.winner && data.winner !== 'none' && data.winner === myTeam + 's';
         }
         
+        // Update progression system
+        if (this.progression) {
+            this.progression.recordMatchPlayed();
+            if (isWinner) {
+                this.progression.recordWin();
+            }
+        }
+        
         // Show notification about game end reason
         if (data.reason) {
             const notifType = isWinner ? 'success' : (data.winner === 'none' ? 'warning' : 'error');
@@ -496,21 +494,28 @@ class DualEdge {
         
         // Check if it's a matchmade game
         if (data.isMatchmade) {
-            // Wait for all players and auto-start
-            this.ui.showScreen('lobby');
-            this.ui.updateLobby(data.roomState);
-            this.ui.showNotification('Waiting for all players to connect...', 'info');
+            // For matchmade games, skip lobby - wait for gameStart event
+            // The server will emit 'gameStart' when all matched players have joined
+            console.log('🎮 Joined matchmade game, waiting for gameStart...');
+            this.ui.showNotification('Connecting to match...', 'info');
+            // Don't show lobby - game will start automatically via gameStart event
         } else {
+            // For custom games, show the lobby
             this.ui.showScreen('lobby');
             this.ui.updateLobby(data.roomState);
+            document.getElementById('room-name').textContent = data.roomState?.name || 'ARENA';
+            document.getElementById('room-code').textContent = data.roomId || 'XXXX';
         }
-        
-        document.getElementById('room-name').textContent = data.roomState?.name || 'ARENA';
-        document.getElementById('room-code').textContent = data.roomId || 'XXXX';
     }
     
     onRoomStateUpdate(roomState) {
         this.currentRoom = roomState;
+        
+        // Update game state for scoreboard if game is in progress
+        if (roomState.status === 'playing') {
+            this.currentGameState = roomState;
+        }
+        
         this.ui.updateLobby(roomState);
     }
     

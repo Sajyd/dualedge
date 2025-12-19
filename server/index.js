@@ -561,10 +561,20 @@ io.on('connection', (socket) => {
                     io.to(roomId).emit('playerDamaged', result);
                     
                     if (result.killed) {
+                        const killer = room.getPlayer(socket.id);
+                        const victim = room.getPlayer(data.targetId);
+                        
                         io.to(roomId).emit('playerKilled', {
                             killerId: socket.id,
-                            victimId: data.targetId
+                            killerName: killer?.name || 'Unknown',
+                            victimId: data.targetId,
+                            victimName: victim?.name || 'Unknown',
+                            weapon: data.weapon || 'unknown',
+                            headshot: data.bodyPart === 'head'
                         });
+                        
+                        // Broadcast updated game state for scoreboard
+                        io.to(roomId).emit('gameStateUpdate', room.getGameState());
                         
                         // Check for game over
                         if (result.gameOver) {
@@ -698,10 +708,20 @@ io.on('connection', (socket) => {
                     io.to(roomId).emit('grabReleased', { targetId: data.targetId });
                     
                     if (result.killed) {
+                        const killer = room.getPlayer(socket.id);
+                        const victim = room.getPlayer(data.targetId);
+                        
                         io.to(roomId).emit('playerKilled', {
                             killerId: socket.id,
-                            victimId: data.targetId
+                            killerName: killer?.name || 'Unknown',
+                            victimId: data.targetId,
+                            victimName: victim?.name || 'Unknown',
+                            weapon: 'grab',
+                            headshot: false
                         });
+                        
+                        // Broadcast updated game state for scoreboard
+                        io.to(roomId).emit('gameStateUpdate', room.getGameState());
                         
                         if (result.gameOver) {
                             io.to(roomId).emit('gameOver', result.gameOver);

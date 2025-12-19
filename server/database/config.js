@@ -7,7 +7,7 @@ const config = {
     port: process.env.DB_PORT || 5432,
     database: process.env.DB_NAME || 'dualedge',
     user: process.env.DB_USER || 'dualedge',
-    password: process.env.DB_PASSWORD || 'dualedge_secure_pass_2025',
+    password: process.env.DB_PASSWORD || 'dualedge_secure_pass_2025*',
     // Connection pool settings
     max: 20,
     idleTimeoutMillis: 30000,

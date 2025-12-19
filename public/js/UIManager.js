@@ -83,6 +83,7 @@ export class UIManager {
         // Auth form submissions
         this.setupAuthForms();
         this.setupLeaderboardTabs();
+        this.setupProgressionListeners();
         
         // Ability screen
         this.bindClick('btn-back-ability', () => this.showScreen('menu'));
@@ -129,6 +130,7 @@ export class UIManager {
         this.bindClick('btn-join-party', () => this.showJoinPartyModal());
         this.bindClick('btn-cancel-join', () => this.hideJoinPartyModal());
         this.bindClick('btn-confirm-join', () => this.joinPartyFromModal());
+        this.bindClick('btn-leave-party', () => this.app.party?.leaveParty());
         
         // Game mode selection
         this.setupGameModeCards();
@@ -145,23 +147,7 @@ export class UIManager {
         // Listen for party updates
         document.addEventListener('partyUpdated', (e) => this.onPartyUpdated(e.detail));
         
-        // Player name input change
-        const nameInput = document.getElementById('player-name');
-        if (nameInput) {
-            // Load saved name
-            const savedName = localStorage.getItem('dualedge_name');
-            if (savedName) {
-                nameInput.value = savedName;
-            }
-            
-            nameInput.addEventListener('change', () => {
-                localStorage.setItem('dualedge_name', nameInput.value);
-            });
-            
-            nameInput.addEventListener('blur', () => {
-                localStorage.setItem('dualedge_name', nameInput.value);
-            });
-        }
+        // Note: Player name display will be initialized in main.js init() after auth is ready
     }
     
     bindClick(id, handler) {
@@ -245,19 +231,11 @@ export class UIManager {
     // ==================== MENU ====================
     
     onPlayClick() {
-        const nameInput = document.getElementById('player-name');
-        const name = nameInput?.value.trim() || 'Player';
-        
-        // Validate name
-        if (!name || name.length < 1) {
-            this.showNotification('Please enter your name', 'warning');
-            nameInput?.focus();
-            return;
+        // Player name is now set automatically (either from auth or guest generation)
+        // No need for manual input validation - just ensure we have a name
+        if (!this.app.playerName) {
+            this.updatePlayerNameDisplay(); // This will generate a guest name if needed
         }
-        
-        // Store player name
-        this.app.playerName = name;
-        localStorage.setItem('dualedge_name', name);
         
         // Check if in a party with others (not leader)
         if (this.app.party?.hasParty() && !this.app.party.isLeader) {
@@ -277,9 +255,12 @@ export class UIManager {
     }
     
     updateMenuCredits() {
-        const credits = this.getCredits();
+        // Update both currency displays
+        this.updateCurrencyDisplays();
+        
+        // Also update legacy credits display if it exists
         const el = document.getElementById('menu-credits');
-        if (el) el.textContent = credits;
+        if (el) el.textContent = this.getCoins().toLocaleString();
     }
     
     // ==================== LOBBY SCREEN ====================
@@ -315,6 +296,7 @@ export class UIManager {
         this.updatePartyUI();
         this.populateGameModes();
         this.updateGameModeUI();
+        this.updateCurrencyDisplays();
     }
     
     // ==================== PARTY SYSTEM ====================
@@ -345,37 +327,40 @@ export class UIManager {
             codeEl.textContent = partyInfo.partyCode || '------';
         }
         
+        // Filter out local player from slots display
+        const otherMembers = partyInfo.members.filter(m => m.id !== mySocketId);
+        
         // Update party slots
         for (let i = 0; i < 4; i++) {
             const slot = document.getElementById(`party-slot-${i + 1}`);
             if (!slot) continue;
             
-            const member = partyInfo.members.find(m => m.slot === i);
+            // Fill slots with other members sequentially
+            const member = isSolo ? null : otherMembers[i];
             const slotContent = slot.querySelector('.slot-content');
             const slotLabel = slot.querySelector('.slot-label');
             
             if (member) {
-                // Slot is filled
-                const isMe = member.id === mySocketId;
+                // Slot is filled by another member
                 const isLeader = member.isLeader;
                 slot.classList.add('filled');
-                slot.classList.toggle('is-me', isMe);
-                slot.classList.toggle('is-leader', isLeader && !isSolo);
+                slot.classList.remove('is-me'); // Never "me" in these slots now
+                slot.classList.toggle('is-leader', isLeader);
                 
                 if (slotContent) {
-                    const statusText = (isLeader && !isSolo) ? '👑 LEADER' : (member.ready ? '✓ READY' : 'NOT READY');
-                    const statusClass = (member.ready || (isLeader && !isSolo)) ? 'ready' : '';
+                    const statusText = isLeader ? '👑 LEADER' : (member.ready ? '✓ READY' : 'NOT READY');
+                    const statusClass = (member.ready || isLeader) ? 'ready' : '';
                     
                     slotContent.innerHTML = `
                         <div class="slot-member-info">
-                            <span class="slot-member-name">${this.escapeHtml(member.name)}${isMe ? ' (You)' : ''}</span>
+                            <span class="slot-member-name">${this.escapeHtml(member.name)}</span>
                             <span class="slot-member-status ${statusClass}">${statusText}</span>
                         </div>
-                        ${partyInfo.isLeader && !isLeader && !isMe ? `<button class="kick-btn" onclick="app.party.kickPlayer('${member.id}')">✕</button>` : ''}
+                        ${partyInfo.isLeader ? `<button class="kick-btn" onclick="app.party.kickPlayer('${member.id}')">✕</button>` : ''}
                     `;
                 }
                 if (slotLabel) {
-                    slotLabel.textContent = (isLeader && !isSolo) ? '👑 HOST' : (isMe ? 'YOU' : 'MEMBER');
+                    slotLabel.textContent = isLeader ? '👑 HOST' : 'MEMBER';
                 }
             } else {
                 // Slot is empty
@@ -389,22 +374,43 @@ export class UIManager {
             }
         }
         
-        // Update player status display (for non-leaders, show ready button)
+        // Update player status display (only for parties)
         const localMember = partyInfo.members.find(m => m.id === mySocketId);
         const statusEl = document.getElementById('player-status');
-        if (statusEl && localMember) {
-            if (localMember.isLeader && !isSolo) {
-                statusEl.textContent = '👑 HOST';
-                statusEl.classList.add('ready');
+        if (statusEl) {
+            if (isSolo || !localMember) {
+                statusEl.classList.add('hidden');
             } else {
-                statusEl.textContent = localMember.ready ? '✓ READY' : 'NOT READY';
+                statusEl.classList.remove('hidden');
+                if (localMember.isLeader) {
+                    statusEl.textContent = '👑 HOST';
+                    statusEl.classList.add('ready');
+                } else {
+                    statusEl.textContent = localMember.ready ? '✓ READY' : 'NOT READY';
             statusEl.classList.toggle('ready', localMember.ready);
+                }
             }
         }
         
         // Update play button based on leader status
         const playBtn = document.getElementById('btn-play');
+        const leavePartyBtn = document.getElementById('btn-leave-party');
+        const modeSelector = document.getElementById('game-mode-selector');
         const playContent = playBtn?.querySelector('.matchmaking-content');
+        
+        // Show/hide leave party button (only if in a party with others)
+        if (partyInfo.members.length > 1) {
+            leavePartyBtn?.classList.remove('hidden');
+        } else {
+            leavePartyBtn?.classList.add('hidden');
+        }
+
+        // Show/hide mode selector (only host can see it if in a party)
+        if (partyInfo.members.length > 1 && !partyInfo.isLeader) {
+            modeSelector?.classList.add('hidden');
+        } else {
+            modeSelector?.classList.remove('hidden');
+        }
         
         if (partyInfo.members.length > 1) {
             // In a party with others
@@ -412,7 +418,11 @@ export class UIManager {
                 // Leader - show PLAY! but only enable if all ready
                 if (playContent) playContent.innerHTML = '🎮 PLAY!';
                 playBtn?.classList.remove('is-member');
-                if (!partyInfo.allReady && partyInfo.members.length > 1) {
+                
+                const notAllReady = !partyInfo.allReady;
+                playBtn?.classList.toggle('disabled', notAllReady);
+                
+                if (notAllReady) {
                     playBtn?.setAttribute('title', 'Waiting for all party members to ready up');
                 } else {
                     playBtn?.removeAttribute('title');
@@ -423,12 +433,13 @@ export class UIManager {
                     playContent.innerHTML = localMember?.ready ? '✓ READY' : 'READY UP';
                 }
                 playBtn?.classList.add('is-member');
+                playBtn?.classList.remove('disabled');
                 playBtn?.setAttribute('title', 'Toggle ready status');
             }
         } else {
             // Solo - normal play button
             if (playContent) playContent.innerHTML = '🎮 PLAY!';
-            playBtn?.classList.remove('is-member');
+            playBtn?.classList.remove('is-member', 'disabled');
             playBtn?.removeAttribute('title');
         }
         
@@ -728,6 +739,17 @@ export class UIManager {
     
     // ==================== AUTH MODAL ====================
     
+    // Guest name prefixes matching game theme
+    guestNamePrefixes = ['dualedge', 'edge', 'dual', 'guest', 'player'];
+    defaultGuestAvatar = '🎮';
+    
+    generateGuestName() {
+        const prefix = this.guestNamePrefixes[Math.floor(Math.random() * this.guestNamePrefixes.length)];
+        // Generate a random 8-digit number for uniqueness
+        const number = Math.floor(10000000 + Math.random() * 90000000);
+        return `${prefix}_${number}`;
+    }
+    
     setupAuthForms() {
         const loginForm = document.getElementById('login-form');
         const registerForm = document.getElementById('register-form');
@@ -743,6 +765,20 @@ export class UIManager {
             registerForm.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 await this.handleRegister();
+            });
+        }
+        
+        // Profile management buttons
+        this.bindClick('btn-save-profile', () => this.handleSaveProfile());
+        this.bindClick('btn-logout', () => this.handleLogout());
+        
+        // Avatar picker
+        const avatarPicker = document.getElementById('avatar-picker');
+        if (avatarPicker) {
+            avatarPicker.querySelectorAll('.avatar-option').forEach(option => {
+                option.addEventListener('click', () => {
+                    this.selectAvatar(option.dataset.avatar);
+                });
             });
         }
         
@@ -776,14 +812,24 @@ export class UIManager {
         // Clear errors
         this.hideAuthError('login');
         this.hideAuthError('register');
+        this.hideAuthError('profile');
+        this.hideAuthSuccess('profile');
     }
     
     showAuthTab(tab) {
         const loginForm = document.getElementById('login-form');
         const registerForm = document.getElementById('register-form');
+        const profileForm = document.getElementById('profile-form');
         const loginTab = document.getElementById('tab-login');
         const registerTab = document.getElementById('tab-register');
+        const authTabs = document.getElementById('auth-tabs');
+        const authFooter = document.getElementById('auth-footer');
         const title = document.getElementById('auth-modal-title');
+        
+        // Show tabs and footer for login/register views
+        authTabs?.classList.remove('hidden');
+        authFooter?.classList.remove('hidden');
+        profileForm?.classList.add('hidden');
         
         if (tab === 'login') {
             loginForm?.classList.remove('hidden');
@@ -814,11 +860,8 @@ export class UIManager {
         if (result?.success) {
             this.hideAuthModal();
             this.updateAccountUI();
+            this.updatePlayerNameDisplay();
             this.showNotification(`Welcome back, ${result.user.displayName || result.user.username}!`, 'success');
-            // Update player name
-            const nameInput = document.getElementById('player-name');
-            if (nameInput) nameInput.value = result.user.displayName || result.user.username;
-            this.app.playerName = result.user.displayName || result.user.username;
         } else {
             this.showAuthError('login', result?.error || 'Login failed');
         }
@@ -839,11 +882,8 @@ export class UIManager {
         if (result?.success) {
             this.hideAuthModal();
             this.updateAccountUI();
+            this.updatePlayerNameDisplay();
             this.showNotification(`Account created! Welcome, ${result.user.username}!`, 'success');
-            // Update player name
-            const nameInput = document.getElementById('player-name');
-            if (nameInput) nameInput.value = result.user.username;
-            this.app.playerName = result.user.username;
         } else {
             this.showAuthError('register', result?.error || 'Registration failed');
         }
@@ -851,7 +891,98 @@ export class UIManager {
     
     playAsGuest() {
         this.hideAuthModal();
-        this.showNotification('Playing as guest - stats won\'t be saved', 'info');
+        // Generate and set guest name
+        const guestName = this.generateGuestName();
+        const nameDisplay = document.getElementById('player-name');
+        if (nameDisplay) {
+            nameDisplay.textContent = guestName;
+        }
+        this.app.playerName = guestName;
+        localStorage.setItem('dualedge_guest_name', guestName);
+        
+        // Set default guest avatar
+        const avatar = document.getElementById('account-avatar');
+        if (avatar) avatar.textContent = this.defaultGuestAvatar;
+        
+        this.showNotification('Playing as guest - progress saved locally', 'info');
+    }
+    
+    async handleSaveProfile() {
+        const displayName = document.getElementById('profile-displayname')?.value?.trim();
+        const currentPassword = document.getElementById('profile-current-password')?.value;
+        const newPassword = document.getElementById('profile-new-password')?.value;
+        
+        // Collect avatar
+        const avatarDisplay = document.getElementById('profile-avatar-display');
+        const avatar = avatarDisplay?.textContent || '👤';
+        
+        this.hideAuthError('profile');
+        this.hideAuthSuccess('profile');
+        
+        // Validate: if changing password, both fields required
+        if ((currentPassword || newPassword) && (!currentPassword || !newPassword)) {
+            this.showAuthError('profile', 'Both current and new password required to change password');
+            return;
+        }
+        
+        if (newPassword && newPassword.length < 6) {
+            this.showAuthError('profile', 'New password must be at least 6 characters');
+            return;
+        }
+        
+        try {
+            const result = await this.app.auth?.updateProfile({
+                displayName,
+                avatar,
+                currentPassword,
+                newPassword
+            });
+            
+            if (result?.success) {
+                this.showAuthSuccess('profile', 'Profile updated successfully!');
+                this.updateAccountUI();
+                this.updatePlayerNameDisplay();
+                // Clear password fields
+                document.getElementById('profile-current-password').value = '';
+                document.getElementById('profile-new-password').value = '';
+            } else {
+                this.showAuthError('profile', result?.error || 'Failed to update profile');
+            }
+        } catch (error) {
+            this.showAuthError('profile', 'Failed to update profile');
+        }
+    }
+    
+    async handleLogout() {
+        await this.app.auth?.logout();
+        this.hideAuthModal();
+        this.updateAccountUI();
+        
+        // Generate new guest name
+        const guestName = this.generateGuestName();
+        const nameDisplay = document.getElementById('player-name');
+        if (nameDisplay) {
+            nameDisplay.textContent = guestName;
+        }
+        this.app.playerName = guestName;
+        localStorage.setItem('dualedge_guest_name', guestName);
+        localStorage.removeItem('dualedge_name');
+        
+        this.showNotification('You have been logged out', 'info');
+    }
+    
+    selectAvatar(avatar) {
+        const avatarDisplay = document.getElementById('profile-avatar-display');
+        if (avatarDisplay) {
+            avatarDisplay.textContent = avatar;
+        }
+        // Highlight selected avatar
+        const avatarPicker = document.getElementById('avatar-picker');
+        if (avatarPicker) {
+            avatarPicker.querySelectorAll('.avatar-option').forEach(option => {
+                option.classList.toggle('selected', option.dataset.avatar === avatar);
+            });
+        }
     }
     
     showAuthError(form, message) {
@@ -869,6 +1000,21 @@ export class UIManager {
         }
     }
     
+    showAuthSuccess(form, message) {
+        const successEl = document.getElementById(`${form}-success`);
+        if (successEl) {
+            successEl.textContent = message;
+            successEl.classList.remove('hidden');
+        }
+    }
+    
+    hideAuthSuccess(form) {
+        const successEl = document.getElementById(`${form}-success`);
+        if (successEl) {
+            successEl.classList.add('hidden');
+        }
+    }
+    
     updateAccountUI() {
         const btn = document.getElementById('btn-account');
         const avatar = document.getElementById('account-avatar');
@@ -876,26 +1022,81 @@ export class UIManager {
         
         if (this.app.auth?.isLoggedIn()) {
             btn?.classList.add('logged-in');
-            if (avatar) avatar.textContent = '✓';
+            const userAvatar = this.app.auth.user?.avatar || '✓';
+            if (avatar) avatar.textContent = userAvatar;
             if (name) name.textContent = this.app.auth.getDisplayName();
         } else {
             btn?.classList.remove('logged-in');
-            if (avatar) avatar.textContent = '👤';
+            if (avatar) avatar.textContent = this.defaultGuestAvatar;
             if (name) name.textContent = 'Guest';
         }
     }
     
-    showProfileView() {
-        // For now, just show logout option
-        const title = document.getElementById('auth-modal-title');
-        if (title) title.textContent = 'PROFILE';
+    updatePlayerNameDisplay() {
+        const nameDisplay = document.getElementById('player-name');
+        if (!nameDisplay) return;
         
+        const isLoggedIn = this.app.auth?.isLoggedIn();
+        
+        if (isLoggedIn) {
+            // Logged in: show display name
+            const displayName = this.app.auth.getDisplayName();
+            nameDisplay.textContent = displayName;
+            this.app.playerName = displayName;
+        } else {
+            // Guest: generate name if not set
+            let guestName = localStorage.getItem('dualedge_guest_name');
+            if (!guestName) {
+                guestName = this.generateGuestName();
+                localStorage.setItem('dualedge_guest_name', guestName);
+            }
+            nameDisplay.textContent = guestName;
+            this.app.playerName = guestName;
+        }
+    }
+    
+    showProfileView() {
+        const title = document.getElementById('auth-modal-title');
+        if (title) title.textContent = 'MY ACCOUNT';
+        
+        // Hide login/register forms and tabs
         const loginForm = document.getElementById('login-form');
         const registerForm = document.getElementById('register-form');
+        const profileForm = document.getElementById('profile-form');
+        const authTabs = document.getElementById('auth-tabs');
+        const authFooter = document.getElementById('auth-footer');
+        
         loginForm?.classList.add('hidden');
         registerForm?.classList.add('hidden');
+        authTabs?.classList.add('hidden');
+        authFooter?.classList.add('hidden');
+        profileForm?.classList.remove('hidden');
         
-        // TODO: Add profile view with logout button
+        // Populate profile data
+        const user = this.app.auth?.user;
+        if (user) {
+            const usernameEl = document.getElementById('profile-username');
+            const emailEl = document.getElementById('profile-email');
+            const displayNameInput = document.getElementById('profile-displayname');
+            const avatarDisplay = document.getElementById('profile-avatar-display');
+            
+            if (usernameEl) usernameEl.textContent = user.username || 'Unknown';
+            if (emailEl) emailEl.textContent = user.email || '';
+            if (displayNameInput) displayNameInput.value = user.displayName || user.username || '';
+            if (avatarDisplay) avatarDisplay.textContent = user.avatar || '👤';
+            
+            // Highlight current avatar in picker
+            const avatarPicker = document.getElementById('avatar-picker');
+            if (avatarPicker) {
+                avatarPicker.querySelectorAll('.avatar-option').forEach(option => {
+                    option.classList.toggle('selected', option.dataset.avatar === (user.avatar || '👤'));
+                });
+            }
+        }
+        
+        // Clear password fields
+        document.getElementById('profile-current-password').value = '';
+        document.getElementById('profile-new-password').value = '';
     }
     
     // ==================== LEADERBOARD MODAL ====================
@@ -1104,7 +1305,7 @@ export class UIManager {
         if (!grid) return;
         
         const abilities = this.getAbilityDefinitions();
-        const owned = this.getOwnedAbilities();
+        const ownedAbilities = this.getOwnedItems().abilities || [];
         
         // Initialize keybinding system if needed
         if (!this.keybindingSystem && typeof KeybindingSystem !== 'undefined') {
@@ -1112,21 +1313,29 @@ export class UIManager {
         }
         
         grid.innerHTML = abilities.map(ability => {
-            const isOwned = owned.includes(ability.id);
+            // Abilities are unlocked by ownership (from loot crates) or are starters
+            const isUnlocked = ability.starter || ownedAbilities.includes(ability.id);
             const isSelected = this.selectedAbilities.includes(ability.id);
+            const rarityInfo = this.getRarityInfo(ability.rarity);
             
             // Get the action type tag
             const actionTag = ability.actionType === 'jump' ? 
                 '<span class="ability-action-tag jump-tag">JUMP</span>' : 
                 '<span class="ability-action-tag action-tag">ACTION</span>';
             
+            // Show rarity badge and lock info for locked abilities
+            const rarityBadge = `<span class="ability-rarity-badge rarity-${ability.rarity}">${rarityInfo.name}</span>`;
+            const lockInfo = !isUnlocked ? 
+                `<span class="unlock-req">🔒 From Crates</span>` : '';
+            
             return `
-                <div class="ability-card ${isSelected ? 'selected' : ''} ${!isOwned ? 'locked' : ''}" 
-                     data-ability="${ability.id}" data-owned="${isOwned}">
+                <div class="ability-card ${isSelected ? 'selected' : ''} ${!isUnlocked ? 'locked' : ''} rarity-${ability.rarity}" 
+                     data-ability="${ability.id}" data-unlocked="${isUnlocked}">
                     ${actionTag}
+                    ${!ability.starter ? rarityBadge : ''}
                     <span class="icon">${ability.icon}</span>
                     <span class="name">${ability.name}</span>
-                    ${!isOwned ? '<span class="lock">🔒</span>' : ''}
+                    ${lockInfo}
                 </div>
             `;
         }).join('');
@@ -1134,7 +1343,10 @@ export class UIManager {
         // Add click handlers
         grid.querySelectorAll('.ability-card').forEach(card => {
             card.addEventListener('click', () => {
-                if (card.dataset.owned === 'false') return;
+                if (card.dataset.unlocked === 'false') {
+                    this.showNotification('Unlock this ability from Loot Crates!', 'warning');
+                    return;
+                }
                 this.selectAbility(card.dataset.ability);
             });
         });
@@ -1228,21 +1440,19 @@ export class UIManager {
         if (!grid) return;
         
         const weapons = this.getWeaponDefinitions();
-        const ownedWeapons = this.getOwnedItems().weapons || ['pistol'];
+        // All weapons are unlocked by default
         
         // Filter out knife (always secondary) and show only primary weapons
         const primaryWeapons = weapons.filter(w => w.id !== 'knife');
         
         grid.innerHTML = primaryWeapons.map(weapon => {
-            const isOwned = ownedWeapons.includes(weapon.id);
             const isSelected = weapon.id === this.selectedWeapon;
             
             return `
-                <div class="loadout-weapon-item ${isSelected ? 'selected' : ''} ${!isOwned ? 'locked' : ''}" 
-                     data-weapon="${weapon.id}" data-owned="${isOwned}">
+                <div class="loadout-weapon-item ${isSelected ? 'selected' : ''}" 
+                     data-weapon="${weapon.id}" data-owned="true">
                     <span class="loadout-weapon-icon">${weapon.icon}</span>
                     <span class="loadout-weapon-name">${weapon.name}</span>
-                    ${!isOwned ? '<span class="lock-icon">🔒</span>' : ''}
                 </div>
             `;
         }).join('');
@@ -1250,8 +1460,6 @@ export class UIManager {
         // Add click handlers for weapon selection
         grid.querySelectorAll('.loadout-weapon-item').forEach(item => {
             item.addEventListener('click', () => {
-                if (item.dataset.owned === 'false') return;
-                
                 // Deselect all
                 grid.querySelectorAll('.loadout-weapon-item').forEach(i => i.classList.remove('selected'));
                 
@@ -1306,6 +1514,312 @@ export class UIManager {
     }
     
     populateShop() {
+        const shopContent = document.querySelector('.shop-content');
+        if (!shopContent) return;
+        
+        // Update currency displays
+        this.updateCurrencyDisplays();
+        
+        // Build the full-page shop HTML
+        shopContent.innerHTML = this.buildShopHTML();
+        
+        // Bind all shop event handlers
+        this.bindShopEvents();
+    }
+    
+    buildShopHTML() {
+        const coins = this.getCoins();
+        const diamonds = this.getDiamonds();
+        const owned = this.getOwnedItems();
+        const crates = this.getCrateDefinitions();
+        
+        return `
+            <div class="shop-header-bar">
+                <button class="btn btn-ghost shop-close" id="btn-back-shop">
+                    <span>←</span> BACK
+                </button>
+                <h1 class="shop-title">ITEM SHOP</h1>
+                <div class="shop-currencies">
+                    <div class="currency-display coins">
+                        <span class="currency-icon">🪙</span>
+                        <span class="currency-amount coins-amount">${coins.toLocaleString()}</span>
+                    </div>
+                    <div class="currency-display diamonds">
+                        <span class="currency-icon">💎</span>
+                        <span class="currency-amount diamonds-amount">${diamonds.toLocaleString()}</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="shop-main">
+                <!-- Left: Loot Crates Section -->
+                <div class="shop-section crates-section">
+                    <h2 class="section-title">
+                        <span class="title-icon">🎁</span>
+                        LOOT CRATES
+                    </h2>
+                    <div class="crates-grid">
+                        ${crates.map(crate => this.buildCrateCard(crate, coins, diamonds)).join('')}
+                    </div>
+                    
+                    <div class="owned-crates-section">
+                        <h3 class="subsection-title">YOUR CRATES</h3>
+                        <div class="owned-crates-grid">
+                            ${crates.map(crate => {
+                                const count = this.getCrateCount(crate.id);
+                                if (count === 0) return '';
+                                return `
+                                    <div class="owned-crate-item rarity-${crate.rarity}" data-crate="${crate.id}">
+                                        <span class="crate-icon">${crate.icon}</span>
+                                        <span class="crate-count">x${count}</span>
+                                        <button class="btn btn-open-crate" data-crate="${crate.id}">OPEN</button>
+                                    </div>
+                                `;
+                            }).join('') || '<p class="no-crates">No crates yet!</p>'}
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Center: Featured & Currency Exchange -->
+                <div class="shop-section featured-section">
+                    <h2 class="section-title">
+                        <span class="title-icon">⭐</span>
+                        FEATURED
+                    </h2>
+                    
+                    <div class="featured-item">
+                        <div class="featured-banner legendary">
+                            <span class="featured-icon">👑</span>
+                            <div class="featured-info">
+                                <span class="featured-name">LEGENDARY CRATE</span>
+                                <span class="featured-desc">Guaranteed rare+ items, 50% ability chance!</span>
+                            </div>
+                            <div class="featured-price">
+                                <span class="currency-icon">💎</span>
+                                <span>400</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="exchange-section">
+                        <h3 class="subsection-title">💎 DIAMOND SHOP</h3>
+                        <div class="exchange-options">
+                            <div class="exchange-item" data-exchange="coins_1000">
+                                <span class="exchange-icon">🪙</span>
+                                <span class="exchange-amount">1,000 Coins</span>
+                                <button class="btn btn-exchange" data-cost="20" data-currency="diamonds">
+                                    <span class="currency-icon">💎</span> 20
+                                </button>
+                            </div>
+                            <div class="exchange-item" data-exchange="coins_5000">
+                                <span class="exchange-icon">🪙</span>
+                                <span class="exchange-amount">5,000 Coins</span>
+                                <button class="btn btn-exchange" data-cost="80" data-currency="diamonds">
+                                    <span class="currency-icon">💎</span> 80
+                                </button>
+                            </div>
+                            <div class="exchange-item" data-exchange="coins_15000">
+                                <span class="exchange-icon">🪙</span>
+                                <span class="exchange-amount">15,000 Coins</span>
+                                <button class="btn btn-exchange" data-cost="200" data-currency="diamonds">
+                                    <span class="currency-icon">💎</span> 200
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <h3 class="subsection-title">🪙 COIN SHOP</h3>
+                        <div class="exchange-options">
+                            <div class="exchange-item" data-exchange="reload_daily">
+                                <span class="exchange-icon">🔄</span>
+                                <span class="exchange-amount">Reload Daily Challenges</span>
+                                <button class="btn btn-exchange" data-cost="200" data-currency="coins">
+                                    <span class="currency-icon">🪙</span> 200
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Right: Collection Preview -->
+                <div class="shop-section collection-section">
+                    <h2 class="section-title">
+                        <span class="title-icon">📦</span>
+                        DROP RATES
+                    </h2>
+                    <div class="drop-rates-info">
+                        ${crates.map(crate => `
+                            <div class="drop-rate-card rarity-${crate.rarity}">
+                                <div class="drop-rate-header">
+                                    <span class="crate-icon">${crate.icon}</span>
+                                    <span class="crate-name">${crate.name}</span>
+                                </div>
+                                <div class="drop-rate-bars">
+                                    <div class="rate-bar">
+                                        <span class="rate-label rarity-standard">Standard</span>
+                                        <div class="rate-fill" style="width: ${crate.dropRates.standard * 100}%"></div>
+                                        <span class="rate-percent">${Math.round(crate.dropRates.standard * 100)}%</span>
+                                    </div>
+                                    <div class="rate-bar">
+                                        <span class="rate-label rarity-rare">Rare</span>
+                                        <div class="rate-fill" style="width: ${crate.dropRates.rare * 100}%"></div>
+                                        <span class="rate-percent">${Math.round(crate.dropRates.rare * 100)}%</span>
+                                    </div>
+                                    <div class="rate-bar">
+                                        <span class="rate-label rarity-epic">Epic</span>
+                                        <div class="rate-fill" style="width: ${crate.dropRates.epic * 100}%"></div>
+                                        <span class="rate-percent">${Math.round(crate.dropRates.epic * 100)}%</span>
+                                    </div>
+                                    <div class="rate-bar">
+                                        <span class="rate-label rarity-legendary">Legendary</span>
+                                        <div class="rate-fill" style="width: ${crate.dropRates.legendary * 100}%"></div>
+                                        <span class="rate-percent">${Math.round(crate.dropRates.legendary * 100)}%</span>
+                                    </div>
+                                    <div class="rate-bar ability-rate">
+                                        <span class="rate-label">⚡ Ability</span>
+                                        <div class="rate-fill" style="width: ${crate.dropRates.abilityChance * 100}%"></div>
+                                        <span class="rate-percent">${Math.round(crate.dropRates.abilityChance * 100)}%</span>
+                                    </div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+    
+    buildCrateCard(crate, coins, diamonds) {
+        const canAffordCoins = crate.coinPrice && coins >= crate.coinPrice;
+        const canAffordDiamonds = crate.diamondPrice && diamonds >= crate.diamondPrice;
+        const rarityInfo = this.getRarityInfo(crate.rarity);
+        
+        return `
+            <div class="crate-card rarity-${crate.rarity}" data-crate="${crate.id}">
+                <div class="crate-glow"></div>
+                <div class="crate-icon-wrapper">
+                    <span class="crate-icon">${crate.icon}</span>
+                </div>
+                <div class="crate-info">
+                    <span class="crate-name">${crate.name}</span>
+                    <span class="crate-rarity">${rarityInfo.name}</span>
+                    <p class="crate-desc">${crate.desc}</p>
+                </div>
+                <div class="crate-prices">
+                    ${crate.coinPrice ? `
+                        <button class="btn btn-buy-crate ${!canAffordCoins ? 'disabled' : ''}" 
+                                data-crate="${crate.id}" data-currency="coins" data-price="${crate.coinPrice}"
+                                ${!canAffordCoins ? 'disabled' : ''}>
+                            <span class="currency-icon">🪙</span>
+                            <span>${crate.coinPrice.toLocaleString()}</span>
+                        </button>
+                    ` : ''}
+                    ${crate.diamondPrice ? `
+                        <button class="btn btn-buy-crate ${!canAffordDiamonds ? 'disabled' : ''}" 
+                                data-crate="${crate.id}" data-currency="diamonds" data-price="${crate.diamondPrice}"
+                                ${!canAffordDiamonds ? 'disabled' : ''}>
+                            <span class="currency-icon">💎</span>
+                            <span>${crate.diamondPrice}</span>
+                        </button>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    }
+    
+    bindShopEvents() {
+        // Back button (dynamically created)
+        const backBtn = document.getElementById('btn-back-shop');
+        if (backBtn) {
+            backBtn.addEventListener('click', () => this.showScreen('menu'));
+        }
+        
+        // Buy crate buttons
+        document.querySelectorAll('.btn-buy-crate').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const crateId = btn.dataset.crate;
+                const currency = btn.dataset.currency;
+                const price = parseInt(btn.dataset.price);
+                this.buyCrate(crateId, currency, price);
+            });
+        });
+        
+        // Open crate buttons
+        document.querySelectorAll('.btn-open-crate').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const crateId = btn.dataset.crate;
+                this.openCrate(crateId);
+            });
+        });
+        
+        // Exchange buttons
+        document.querySelectorAll('.btn-exchange').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const exchangeItem = btn.closest('.exchange-item');
+                const exchangeType = exchangeItem.dataset.exchange;
+                const cost = parseInt(btn.dataset.cost);
+                const currency = btn.dataset.currency;
+                this.processExchange(exchangeType, cost, currency);
+            });
+        });
+    }
+    
+    buyCrate(crateId, currency, price) {
+        let success = false;
+        if (currency === 'coins') {
+            success = this.spendCoins(price);
+        } else if (currency === 'diamonds') {
+            success = this.spendDiamonds(price);
+        }
+        
+        if (success) {
+            this.addCrateToInventory(crateId);
+            const crate = this.getCrateDefinitions().find(c => c.id === crateId);
+            this.showNotification(`Purchased ${crate.name}!`, 'success');
+            this.populateShop();
+        } else {
+            this.showNotification(`Not enough ${currency}!`, 'error');
+        }
+    }
+    
+    processExchange(exchangeType, cost, currency) {
+        let success = false;
+        if (currency === 'coins') {
+            success = this.spendCoins(cost);
+        } else if (currency === 'diamonds') {
+            success = this.spendDiamonds(cost);
+        }
+        
+        if (!success) {
+            this.showNotification(`Not enough ${currency}!`, 'error');
+            return;
+        }
+        
+        switch (exchangeType) {
+            case 'coins_1000':
+                this.addCoins(1000);
+                this.showNotification('Purchased 1,000 coins!', 'success');
+                break;
+            case 'coins_5000':
+                this.addCoins(5000);
+                this.showNotification('Purchased 5,000 coins!', 'success');
+                break;
+            case 'coins_15000':
+                this.addCoins(15000);
+                this.showNotification('Purchased 15,000 coins!', 'success');
+                break;
+            case 'reload_daily':
+                if (this.app.progression) {
+                    this.app.progression.resetDailyChallenges();
+                    this.showNotification('Daily challenges reloaded!', 'success');
+                }
+                break;
+        }
+        
+        this.populateShop();
+    }
+    
+    // Legacy populateShop switch for backwards compatibility
+    populateShopLegacy() {
         const grid = document.getElementById('shop-grid');
         const creditsEl = document.getElementById('shop-credits');
         if (!grid) return;
@@ -1317,25 +1831,15 @@ export class UIManager {
         
         switch (this.currentShopTab) {
             case 'abilities':
-                items = this.getAbilityDefinitions().map(a => ({
-                    id: a.id,
-                    name: a.name,
-                    icon: a.icon,
-                    desc: a.desc,
-                    price: a.price,
-                    type: 'ability'
-                }));
-                break;
+                // Abilities are NOT purchasable - only from loot crates
+                items = [];
+                grid.innerHTML = '<div class="shop-notice">Abilities can only be obtained from Loot Crates!</div>';
+                return;
             case 'weapons':
-                items = this.getWeaponDefinitions().map(w => ({
-                    id: w.id,
-                    name: w.name,
-                    icon: w.icon,
-                    desc: w.desc,
-                    price: w.price,
-                    type: 'weapon'
-                }));
-                break;
+                // All weapons are unlocked by default
+                items = [];
+                grid.innerHTML = '<div class="shop-notice">All weapons are unlocked! Select from Loadout menu.</div>';
+                return;
             case 'skins':
                 items = this.getSkinDefinitions().map(s => ({
                     id: s.id,
@@ -1424,36 +1928,203 @@ export class UIManager {
         this.populateShop();
     }
     
-    openCrate(crate) {
-        // Random reward from crate
-        const rewards = ['credits', 'ability', 'weapon', 'skin'];
-        const reward = rewards[Math.floor(Math.random() * rewards.length)];
+    openCrate(crateId) {
+        // Check if player has this crate
+        if (!this.removeCrateFromInventory(crateId)) {
+            this.showNotification("You don't have this crate!", 'error');
+            return;
+        }
         
-        if (reward === 'credits') {
-            const bonus = Math.floor(Math.random() * 500) + 100;
-            this.setCredits(this.getCredits() + bonus);
-            alert(`🎉 You got ${bonus} credits!`);
+        const crateDef = this.getCrateDefinitions().find(c => c.id === crateId);
+        if (!crateDef) return;
+        
+        const dropRates = crateDef.dropRates;
+        
+        // Determine rarity of drop
+        const rarityRoll = Math.random();
+        let rarity;
+        if (rarityRoll < dropRates.standard) {
+            rarity = 'standard';
+        } else if (rarityRoll < dropRates.standard + dropRates.rare) {
+            rarity = 'rare';
+        } else if (rarityRoll < dropRates.standard + dropRates.rare + dropRates.epic) {
+            rarity = 'epic';
         } else {
-            // Give random item
-            const items = reward === 'ability' ? this.getAbilityDefinitions() :
-                         reward === 'weapon' ? this.getWeaponDefinitions() :
-                         this.getSkinDefinitions();
-            const randomItem = items[Math.floor(Math.random() * items.length)];
-            
-            const inventory = this.getInventory();
-            const key = reward === 'ability' ? 'abilities' : 
-                        reward === 'weapon' ? 'weapons' : 'skins';
-            if (!inventory[key].includes(randomItem.id)) {
-                inventory[key].push(randomItem.id);
-                this.saveInventory(inventory);
-                alert(`🎉 You got ${randomItem.name}!`);
+            rarity = 'legendary';
+        }
+        
+        // Determine if it's an ability or item
+        const isAbility = Math.random() < dropRates.abilityChance;
+        
+        let reward = null;
+        let rewardType = '';
+        let duplicateCoins = 0;
+        
+        if (isAbility) {
+            // Get abilities of this rarity
+            const abilities = this.getAbilityDefinitions().filter(a => a.rarity === rarity && !a.starter);
+            if (abilities.length > 0) {
+                const randomAbility = abilities[Math.floor(Math.random() * abilities.length)];
+                const owned = this.getOwnedItems().abilities;
+                
+                if (!owned.includes(randomAbility.id)) {
+                    this.addItemToInventory('abilities', randomAbility.id);
+                    reward = randomAbility;
+                    rewardType = 'ability';
             } else {
-                // Already owned - give credits instead
-                const refund = Math.floor(randomItem.price * 0.5);
-                this.setCredits(this.getCredits() + refund);
-                alert(`🎉 Duplicate! Got ${refund} credits instead.`);
+                    // Duplicate ability - give coins based on rarity
+                    duplicateCoins = this.getDuplicateValue(rarity);
+                }
+            } else {
+                // No abilities of this rarity, give coins instead
+                duplicateCoins = this.getDuplicateValue(rarity);
             }
         }
+        
+        if (!reward && !duplicateCoins) {
+            // Roll for item type: skin, gun skin, coins, or XP
+            const itemRoll = Math.random();
+            
+            if (itemRoll < 0.35) {
+                // Character skin
+                const skins = this.getSkinDefinitions().filter(s => s.rarity === rarity);
+                if (skins.length > 0) {
+                    const randomSkin = skins[Math.floor(Math.random() * skins.length)];
+                    const owned = this.getOwnedItems().skins;
+                    
+                    if (!owned.includes(randomSkin.id)) {
+                        this.addItemToInventory('skins', randomSkin.id);
+                        reward = randomSkin;
+                        rewardType = 'skin';
+                    } else {
+                        duplicateCoins = this.getDuplicateValue(rarity);
+                    }
+                }
+            } else if (itemRoll < 0.65) {
+                // Gun skin
+                const gunSkins = this.getGunSkinDefinitions().filter(s => s.rarity === rarity);
+                if (gunSkins.length > 0) {
+                    const randomSkin = gunSkins[Math.floor(Math.random() * gunSkins.length)];
+                    const owned = this.getOwnedItems().gunSkins;
+                    
+                    if (!owned.includes(randomSkin.id)) {
+                        this.addItemToInventory('gunSkins', randomSkin.id);
+                        reward = randomSkin;
+                        rewardType = 'gun_skin';
+                    } else {
+                        duplicateCoins = this.getDuplicateValue(rarity);
+                    }
+                }
+            } else if (itemRoll < 0.85) {
+                // Coins
+                duplicateCoins = this.getCoinDrop(rarity);
+            } else {
+                // Bonus XP
+                const xpAmount = this.getXPDrop(rarity);
+                if (this.app.progression) {
+                    this.app.progression.addXP(xpAmount, 'Loot Crate');
+                }
+                reward = { name: `${xpAmount} XP`, icon: '✨', rarity };
+                rewardType = 'xp';
+            }
+        }
+        
+        // If still no reward, give coins
+        if (!reward && duplicateCoins === 0) {
+            duplicateCoins = this.getCoinDrop(rarity);
+        }
+        
+        // Show reward modal
+        this.showCrateReward(crateDef, reward, rewardType, rarity, duplicateCoins);
+    }
+    
+    getDuplicateValue(rarity) {
+        const values = { standard: 50, rare: 150, epic: 400, legendary: 1000 };
+        return values[rarity] || 50;
+    }
+    
+    getCoinDrop(rarity) {
+        const ranges = {
+            standard: [50, 150],
+            rare: [150, 400],
+            epic: [400, 800],
+            legendary: [800, 2000]
+        };
+        const range = ranges[rarity] || ranges.standard;
+        return Math.floor(Math.random() * (range[1] - range[0])) + range[0];
+    }
+    
+    getXPDrop(rarity) {
+        const amounts = { standard: 50, rare: 150, epic: 350, legendary: 750 };
+        return amounts[rarity] || 50;
+    }
+    
+    showCrateReward(crateDef, reward, rewardType, rarity, duplicateCoins = 0) {
+        const rarityInfo = this.getRarityInfo(rarity);
+        
+        // Create reward modal
+        let existingModal = document.querySelector('.crate-reward-modal');
+        if (existingModal) existingModal.remove();
+        
+        const modal = document.createElement('div');
+        modal.className = 'crate-reward-modal';
+        
+        let rewardHTML = '';
+        if (duplicateCoins > 0) {
+            this.addCoins(duplicateCoins);
+            rewardHTML = `
+                <div class="reward-item coins-reward">
+                    <span class="reward-icon">🪙</span>
+                    <span class="reward-name">${duplicateCoins} Coins</span>
+                    <span class="reward-type">Duplicate Bonus</span>
+                </div>
+            `;
+        } else if (reward) {
+            const typeLabels = {
+                ability: 'NEW ABILITY',
+                skin: 'CHARACTER SKIN',
+                gun_skin: 'GUN SKIN',
+                xp: 'BONUS XP'
+            };
+            rewardHTML = `
+                <div class="reward-item rarity-${rarity}">
+                    <span class="reward-icon">${reward.icon}</span>
+                    <span class="reward-name">${reward.name}</span>
+                    <span class="reward-rarity">${rarityInfo.name}</span>
+                    <span class="reward-type">${typeLabels[rewardType] || rewardType.toUpperCase()}</span>
+                </div>
+            `;
+        }
+        
+        modal.innerHTML = `
+            <div class="crate-reward-overlay">
+                <div class="crate-reward-content rarity-${rarity}">
+                    <div class="crate-reward-header">
+                        <span class="crate-icon">${crateDef.icon}</span>
+                        <h2>${crateDef.name}</h2>
+                    </div>
+                    <div class="crate-reward-display">
+                        <div class="reward-glow rarity-${rarity}"></div>
+                        ${rewardHTML}
+                    </div>
+                    <button class="btn btn-primary btn-claim">CLAIM</button>
+                </div>
+            </div>
+        `;
+        
+        document.body.appendChild(modal);
+        
+        // Animate in
+        setTimeout(() => modal.classList.add('active'), 10);
+        
+        // Close button
+        modal.querySelector('.btn-claim').addEventListener('click', () => {
+            modal.classList.remove('active');
+            setTimeout(() => {
+                modal.remove();
+                this.populateShop();
+            }, 300);
+        });
     }
     
     // ==================== OPTIONS ====================
@@ -2526,52 +3197,195 @@ export class UIManager {
         }
     }
     
+    // Show XP popup animation
+    showXPPopup(amount, reason = '') {
+        const popup = document.createElement('div');
+        popup.className = 'xp-popup';
+        popup.innerHTML = `+${amount} XP${reason ? ` <span style="font-size: 0.7em; opacity: 0.7">(${reason})</span>` : ''}`;
+        document.body.appendChild(popup);
+        
+        // Remove after animation
+        setTimeout(() => popup.remove(), 1500);
+    }
+    
+    // Animate level up
+    animateLevelUp() {
+        const levelEl = document.getElementById('player-level');
+        if (levelEl) {
+            levelEl.classList.add('level-up');
+            setTimeout(() => levelEl.classList.remove('level-up'), 600);
+        }
+    }
+    
+    // Setup progression event listeners
+    setupProgressionListeners() {
+        document.addEventListener('xpGained', (e) => {
+            this.showXPPopup(e.detail.amount, e.detail.reason);
+        });
+        
+        document.addEventListener('levelUp', (e) => {
+            this.animateLevelUp();
+        });
+        
+        document.addEventListener('challengeCompleted', (e) => {
+            // Challenge completion notification is handled in ProgressionSystem
+        });
+        
+        document.addEventListener('abilityUnlocked', (e) => {
+            // Ability unlock notification is handled in ProgressionSystem
+        });
+    }
+    
     // ==================== DATA DEFINITIONS ====================
     
+    // ==================== RARITY DEFINITIONS ====================
+    
+    getRarityInfo(rarity) {
+        const rarities = {
+            standard: { name: 'Standard', color: '#b0b0b0', bgColor: 'rgba(176, 176, 176, 0.15)', borderColor: '#b0b0b0' },
+            rare: { name: 'Rare', color: '#4da6ff', bgColor: 'rgba(77, 166, 255, 0.15)', borderColor: '#4da6ff' },
+            epic: { name: 'Epic', color: '#b44dff', bgColor: 'rgba(180, 77, 255, 0.15)', borderColor: '#b44dff' },
+            legendary: { name: 'Legendary', color: '#ff9500', bgColor: 'rgba(255, 149, 0, 0.15)', borderColor: '#ff9500' }
+        };
+        return rarities[rarity] || rarities.standard;
+    }
+    
     getAbilityDefinitions() {
+        // Abilities are ONLY obtainable through loot crates, not purchasable
         return [
-            { id: 'doubleJump', name: 'Double Jump', icon: '⬆️', desc: 'Jump again mid-air', price: 0, actionType: 'jump' },
-            { id: 'dash', name: 'Dash', icon: '💨', desc: 'Quick burst of speed', price: 0, actionType: 'action' },
-            { id: 'wallClimb', name: 'Wall Climb', icon: '🧗', desc: 'Climb vertical surfaces', price: 500, actionType: 'action' },
-            { id: 'wallRide', name: 'Wall Ride', icon: '🏃', desc: 'Run along walls', price: 800, actionType: 'action' },
-            { id: 'grapple', name: 'Grapple', icon: '🪝', desc: 'Pull yourself to surfaces', price: 1200, actionType: 'action' },
-            { id: 'slideBoost', name: 'Slide Boost', icon: '🛷', desc: 'Fast sliding maneuver', price: 600, actionType: 'action' },
-            { id: 'highJump', name: 'High Jump', icon: '🚀', desc: 'Jump extra high', price: 400, actionType: 'jump' },
-            { id: 'groundPound', name: 'Ground Pound', icon: '💥', desc: 'Slam down with force', price: 800, actionType: 'action' },
-            { id: 'shield', name: 'Shield', icon: '🛡️', desc: 'Temporary protection', price: 1000, actionType: 'action' },
-            { id: 'invisibility', name: 'Invisibility', icon: '👻', desc: 'Become invisible briefly', price: 2000, actionType: 'action' },
-            { id: 'trap', name: 'Trap', icon: '⚡', desc: 'Place damaging traps', price: 1000, actionType: 'action' },
-            { id: 'grab', name: 'Grab', icon: '🤜', desc: 'Grab enemies from behind', price: 1500, actionType: 'action' }
+            { id: 'doubleJump', name: 'Double Jump', icon: '⬆️', desc: 'Jump again mid-air', actionType: 'jump', rarity: 'standard', starter: true },
+            { id: 'dash', name: 'Dash', icon: '💨', desc: 'Quick burst of speed', actionType: 'action', rarity: 'standard', starter: true },
+            { id: 'highJump', name: 'High Jump', icon: '🚀', desc: 'Jump extra high', actionType: 'jump', rarity: 'rare' },
+            { id: 'slideBoost', name: 'Slide Boost', icon: '🛷', desc: 'Fast sliding maneuver', actionType: 'action', rarity: 'rare' },
+            { id: 'wallClimb', name: 'Wall Climb', icon: '🧗', desc: 'Climb vertical surfaces', actionType: 'action', rarity: 'rare' },
+            { id: 'grapple', name: 'Grapple', icon: '🪝', desc: 'Pull yourself to surfaces', actionType: 'action', rarity: 'epic' },
+            { id: 'shield', name: 'Shield', icon: '🛡️', desc: 'Temporary protection', actionType: 'action', rarity: 'epic' },
+            { id: 'groundPound', name: 'Ground Pound', icon: '💥', desc: 'Slam down with force', actionType: 'action', rarity: 'epic' },
+            { id: 'invisibility', name: 'Invisibility', icon: '👻', desc: 'Become invisible briefly', actionType: 'action', rarity: 'legendary' },
+            { id: 'trap', name: 'Trap', icon: '⚡', desc: 'Place damaging traps', actionType: 'action', rarity: 'legendary' }
         ];
     }
     
     getWeaponDefinitions() {
+        // All weapons are unlocked by default for all players
         return [
-            { id: 'knife', name: 'Combat Knife', icon: '🔪', desc: 'Silent and deadly melee', price: 0 },
-            { id: 'pistol', name: 'Pistol', icon: '🔫', desc: 'Reliable sidearm', price: 0 },
-            { id: 'smg', name: 'Vector SMG', icon: '🔫', desc: 'High fire rate', price: 1500 },
-            { id: 'assault', name: 'AR-15', icon: '🔫', desc: 'Balanced assault rifle', price: 2500 },
-            { id: 'shotgun', name: 'Striker', icon: '🔫', desc: 'Devastating close range', price: 2000 },
-            { id: 'sniper', name: 'Longshot', icon: '🎯', desc: 'One shot potential', price: 4000 },
-            { id: 'rocket', name: 'Havoc RPG', icon: '🚀', desc: 'Explosive damage', price: 5000 }
+            { id: 'knife', name: 'Combat Knife', icon: '🔪', desc: 'Silent and deadly melee' },
+            { id: 'pistol', name: 'Pistol', icon: '🔫', desc: 'Reliable sidearm' },
+            { id: 'smg', name: 'Vector SMG', icon: '🔫', desc: 'High fire rate' },
+            { id: 'assault', name: 'AR-15', icon: '🔫', desc: 'Balanced assault rifle' },
+            { id: 'shotgun', name: 'Striker', icon: '🔫', desc: 'Devastating close range' },
+            { id: 'sniper', name: 'Longshot', icon: '🎯', desc: 'One shot potential' },
+            { id: 'rocket', name: 'Havoc RPG', icon: '🚀', desc: 'Explosive damage' }
         ];
     }
     
     getSkinDefinitions() {
+        // Character skins with rarity tiers
         return [
-            { id: 'neon_cyan', name: 'Neon Cyan', icon: '🔷', desc: 'Cyan glow effect', price: 500 },
-            { id: 'neon_magenta', name: 'Neon Magenta', icon: '🔶', desc: 'Magenta glow effect', price: 500 },
-            { id: 'gold', name: 'Gold', icon: '⭐', desc: 'Premium gold finish', price: 2000 },
-            { id: 'chrome', name: 'Chrome', icon: '💿', desc: 'Reflective chrome', price: 1500 },
-            { id: 'void', name: 'Void', icon: '🌑', desc: 'Dark matter skin', price: 3000 }
+            // Standard (White)
+            { id: 'default', name: 'Default', icon: '👤', desc: 'Standard operative', rarity: 'standard', type: 'character' },
+            { id: 'tactical_grey', name: 'Tactical Grey', icon: '🔘', desc: 'Urban camo pattern', rarity: 'standard', type: 'character' },
+            { id: 'desert_sand', name: 'Desert Sand', icon: '🏜️', desc: 'Arid environment gear', rarity: 'standard', type: 'character' },
+            // Rare (Blue)
+            { id: 'neon_cyan', name: 'Neon Cyan', icon: '🔷', desc: 'Cyan glow effect', rarity: 'rare', type: 'character' },
+            { id: 'neon_magenta', name: 'Neon Magenta', icon: '💜', desc: 'Magenta glow effect', rarity: 'rare', type: 'character' },
+            { id: 'arctic_ops', name: 'Arctic Ops', icon: '❄️', desc: 'Winter specialist gear', rarity: 'rare', type: 'character' },
+            // Epic (Purple)
+            { id: 'chrome', name: 'Chrome', icon: '💿', desc: 'Reflective chrome finish', rarity: 'epic', type: 'character' },
+            { id: 'inferno', name: 'Inferno', icon: '🔥', desc: 'Flame pattern skin', rarity: 'epic', type: 'character' },
+            { id: 'phantom', name: 'Phantom', icon: '👻', desc: 'Ghostly appearance', rarity: 'epic', type: 'character' },
+            // Legendary (Orange/Gold)
+            { id: 'gold', name: 'Golden Elite', icon: '⭐', desc: 'Premium gold finish', rarity: 'legendary', type: 'character' },
+            { id: 'void', name: 'Void Walker', icon: '🌑', desc: 'Dark matter skin', rarity: 'legendary', type: 'character' },
+            { id: 'celestial', name: 'Celestial', icon: '✨', desc: 'Cosmic energy aura', rarity: 'legendary', type: 'character' }
+        ];
+    }
+    
+    getGunSkinDefinitions() {
+        // Gun skins with rarity tiers
+        return [
+            // Standard (White)
+            { id: 'gun_default', name: 'Factory New', icon: '🔫', desc: 'Standard issue', rarity: 'standard', type: 'gun' },
+            { id: 'gun_matte_black', name: 'Matte Black', icon: '⬛', desc: 'Sleek black finish', rarity: 'standard', type: 'gun' },
+            // Rare (Blue)
+            { id: 'gun_blue_steel', name: 'Blue Steel', icon: '🔹', desc: 'Polished blue metal', rarity: 'rare', type: 'gun' },
+            { id: 'gun_forest', name: 'Forest Camo', icon: '🌲', desc: 'Woodland pattern', rarity: 'rare', type: 'gun' },
+            // Epic (Purple)
+            { id: 'gun_plasma', name: 'Plasma Core', icon: '💫', desc: 'Energy weapon look', rarity: 'epic', type: 'gun' },
+            { id: 'gun_dragon', name: 'Dragon Scale', icon: '🐉', desc: 'Mythical pattern', rarity: 'epic', type: 'gun' },
+            // Legendary (Orange/Gold)
+            { id: 'gun_gold', name: 'Pure Gold', icon: '🏆', desc: 'Solid gold plating', rarity: 'legendary', type: 'gun' },
+            { id: 'gun_aurora', name: 'Aurora', icon: '🌌', desc: 'Northern lights effect', rarity: 'legendary', type: 'gun' }
         ];
     }
     
     getCrateDefinitions() {
+        // Loot crates with different rarity tiers and drop rates
         return [
-            { id: 'basic_crate', name: 'Basic Crate', icon: '📦', desc: 'Random common reward', price: 200 },
-            { id: 'premium_crate', name: 'Premium Crate', icon: '🎁', desc: 'Random rare reward', price: 500 },
-            { id: 'legendary_crate', name: 'Legendary Crate', icon: '👑', desc: 'Guaranteed legendary', price: 1500 }
+            { 
+                id: 'basic_crate', 
+                name: 'Basic Crate', 
+                icon: '📦', 
+                desc: 'Common rewards, chance for rare items', 
+                coinPrice: 500,
+                diamondPrice: null,
+                rarity: 'standard',
+                dropRates: {
+                    standard: 0.60,    // 60% standard
+                    rare: 0.30,        // 30% rare
+                    epic: 0.08,        // 8% epic
+                    legendary: 0.02,   // 2% legendary
+                    abilityChance: 0.10 // 10% chance for ability
+                }
+            },
+            { 
+                id: 'rare_crate', 
+                name: 'Rare Crate', 
+                icon: '🎁', 
+                desc: 'Better odds for rare and epic items', 
+                coinPrice: 1500,
+                diamondPrice: 50,
+                rarity: 'rare',
+                dropRates: {
+                    standard: 0.30,    // 30% standard
+                    rare: 0.45,        // 45% rare
+                    epic: 0.20,        // 20% epic
+                    legendary: 0.05,   // 5% legendary
+                    abilityChance: 0.20 // 20% chance for ability
+                }
+            },
+            { 
+                id: 'epic_crate', 
+                name: 'Epic Crate', 
+                icon: '💎', 
+                desc: 'High chance for epic items', 
+                coinPrice: null,
+                diamondPrice: 150,
+                rarity: 'epic',
+                dropRates: {
+                    standard: 0.10,    // 10% standard
+                    rare: 0.30,        // 30% rare
+                    epic: 0.45,        // 45% epic
+                    legendary: 0.15,   // 15% legendary
+                    abilityChance: 0.35 // 35% chance for ability
+                }
+            },
+            { 
+                id: 'legendary_crate', 
+                name: 'Legendary Crate', 
+                icon: '👑', 
+                desc: 'Guaranteed rare or better, high legendary chance', 
+                coinPrice: null,
+                diamondPrice: 400,
+                rarity: 'legendary',
+                dropRates: {
+                    standard: 0.00,    // 0% standard
+                    rare: 0.20,        // 20% rare
+                    epic: 0.50,        // 50% epic
+                    legendary: 0.30,   // 30% legendary
+                    abilityChance: 0.50 // 50% chance for ability
+                }
+            }
         ];
     }
     
@@ -2580,13 +3394,30 @@ export class UIManager {
     getInventory() {
         const saved = localStorage.getItem('dualedge_inventory');
         if (saved) {
-            return JSON.parse(saved);
+            try {
+                const inv = JSON.parse(saved);
+                // Ensure all fields exist with defaults
+                return {
+                    abilities: inv.abilities || ['doubleJump', 'dash'],
+                    weapons: inv.weapons || this.getWeaponDefinitions().map(w => w.id), // All weapons unlocked
+                    skins: inv.skins || ['default'],
+                    gunSkins: inv.gunSkins || ['gun_default'],
+                    crates: inv.crates || [],
+                    coins: inv.coins ?? 1000,
+                    diamonds: inv.diamonds ?? 50
+                };
+            } catch (e) {
+                console.error('Failed to parse inventory:', e);
+            }
         }
         return {
-            abilities: ['doubleJump', 'dash'],
-            weapons: ['pistol'],
-            skins: [],
-            credits: 1000
+            abilities: ['doubleJump', 'dash'], // Starter abilities
+            weapons: this.getWeaponDefinitions().map(w => w.id), // All weapons unlocked by default
+            skins: ['default'],
+            gunSkins: ['gun_default'],
+            crates: [],
+            coins: 1000,
+            diamonds: 50
         };
     }
     
@@ -2594,14 +3425,72 @@ export class UIManager {
         localStorage.setItem('dualedge_inventory', JSON.stringify(inventory));
     }
     
+    // ==================== CURRENCY MANAGEMENT ====================
+    
+    getCoins() {
+        return this.getInventory().coins ?? 1000;
+    }
+    
+    setCoins(amount) {
+        const inventory = this.getInventory();
+        inventory.coins = Math.max(0, amount);
+        this.saveInventory(inventory);
+        this.updateCurrencyDisplays();
+    }
+    
+    addCoins(amount) {
+        this.setCoins(this.getCoins() + amount);
+    }
+    
+    spendCoins(amount) {
+        if (this.getCoins() < amount) return false;
+        this.setCoins(this.getCoins() - amount);
+        return true;
+    }
+    
+    getDiamonds() {
+        return this.getInventory().diamonds ?? 50;
+    }
+    
+    setDiamonds(amount) {
+        const inventory = this.getInventory();
+        inventory.diamonds = Math.max(0, amount);
+        this.saveInventory(inventory);
+        this.updateCurrencyDisplays();
+    }
+    
+    addDiamonds(amount) {
+        this.setDiamonds(this.getDiamonds() + amount);
+    }
+    
+    spendDiamonds(amount) {
+        if (this.getDiamonds() < amount) return false;
+        this.setDiamonds(this.getDiamonds() - amount);
+        return true;
+    }
+    
+    // Legacy credits methods for backwards compatibility
     getCredits() {
-        return this.getInventory().credits || 1000;
+        return this.getCoins();
     }
     
     setCredits(amount) {
-        const inventory = this.getInventory();
-        inventory.credits = amount;
-        this.saveInventory(inventory);
+        this.setCoins(amount);
+    }
+    
+    updateCurrencyDisplays() {
+        // Update all currency displays on the page
+        const coins = this.getCoins();
+        const diamonds = this.getDiamonds();
+        
+        document.querySelectorAll('.coins-amount').forEach(el => el.textContent = coins.toLocaleString());
+        document.querySelectorAll('.diamonds-amount').forEach(el => el.textContent = diamonds.toLocaleString());
+        
+        // Legacy credits display
+        const menuCredits = document.getElementById('menu-credits');
+        if (menuCredits) menuCredits.textContent = coins.toLocaleString();
+        const shopCredits = document.getElementById('shop-credits');
+        if (shopCredits) shopCredits.textContent = coins.toLocaleString();
     }
     
     getOwnedAbilities() {
@@ -2611,11 +3500,48 @@ export class UIManager {
     getOwnedItems() {
         const inv = this.getInventory();
         return {
-            abilities: inv.abilities || [],
-            weapons: inv.weapons || [],
-            skins: inv.skins || [],
-            crates: []
+            abilities: inv.abilities || ['doubleJump', 'dash'],
+            weapons: inv.weapons || this.getWeaponDefinitions().map(w => w.id),
+            skins: inv.skins || ['default'],
+            gunSkins: inv.gunSkins || ['gun_default'],
+            crates: inv.crates || []
         };
+    }
+    
+    addItemToInventory(type, itemId) {
+        const inventory = this.getInventory();
+        if (!inventory[type]) inventory[type] = [];
+        if (!inventory[type].includes(itemId)) {
+            inventory[type].push(itemId);
+            this.saveInventory(inventory);
+            return true;
+        }
+        return false; // Already owned
+    }
+    
+    addCrateToInventory(crateId, count = 1) {
+        const inventory = this.getInventory();
+        if (!inventory.crates) inventory.crates = [];
+        for (let i = 0; i < count; i++) {
+            inventory.crates.push(crateId);
+        }
+        this.saveInventory(inventory);
+    }
+    
+    getCrateCount(crateId) {
+        const inventory = this.getInventory();
+        return (inventory.crates || []).filter(c => c === crateId).length;
+    }
+    
+    removeCrateFromInventory(crateId) {
+        const inventory = this.getInventory();
+        const idx = (inventory.crates || []).indexOf(crateId);
+        if (idx >= 0) {
+            inventory.crates.splice(idx, 1);
+            this.saveInventory(inventory);
+            return true;
+        }
+        return false;
     }
     
     // ==================== UTILITIES ====================
