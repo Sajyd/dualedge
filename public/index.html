@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>SPYVMERC - Third Person Tactical Shooter</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Exo+2:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <!-- Main Menu Screen - Fortnite-style Lobby -->
+    <div id="menu-screen" class="screen">
+        <!-- 3D Lobby Scene Background -->
+        <div class="lobby-bg">
+            <canvas id="lobby-canvas"></canvas>
+        </div>
+        
+        <!-- Top Navigation Bar -->
+        <div class="lobby-top-bar">
+            <!-- Left Side - Menu Buttons -->
+            <div class="lobby-top-left">
+                <button class="lobby-nav-btn" id="btn-options">
+                    <span class="nav-icon">⚙️</span>
+                    <span class="nav-label">OPTIONS</span>
+                </button>
+                <button class="lobby-nav-btn" id="btn-shop">
+                    <span class="nav-icon">🛒</span>
+                    <span class="nav-label">SHOP</span>
+                </button>
+                <button class="lobby-nav-btn" id="btn-loadout">
+                    <span class="nav-icon">⚡</span>
+                    <span class="nav-label">LOADOUT</span>
+                </button>
+            </div>
+            
+            <!-- Right Side - Credits & Profile -->
+            <div class="lobby-top-right">
+                <div class="credits-display">
+                    <span class="credits-icon">💎</span>
+                    <span class="credits-amount" id="menu-credits">1000</span>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Main Lobby Content -->
+        <div class="lobby-content">
+            <!-- Left Panel - Season Info / Challenges -->
+            <div class="lobby-left-panel">
+                <div class="season-info">
+                    <span class="season-chapter">SEASON 1</span>
+                    <h2 class="season-title">DUALEDGE</h2>
+                    <div class="player-level">
+                        <span class="level-badge">LVL</span>
+                        <span class="level-number" id="player-level">1</span>
+                    </div>
+                </div>
+                
+                <div class="quick-actions">
+                    <h3 class="section-label">QUICK CHALLENGES</h3>
+                    <div class="challenge-list" id="challenge-list">
+                        <div class="challenge-item">
+                            <span class="challenge-icon">🎯</span>
+                            <div class="challenge-info">
+                                <span class="challenge-name">Get 5 Eliminations</span>
+                                <span class="challenge-reward">+100 XP</span>
+                            </div>
+                            <span class="challenge-progress">0/5</span>
+                        </div>
+                        <div class="challenge-item">
+                            <span class="challenge-icon">💀</span>
+                            <div class="challenge-info">
+                                <span class="challenge-name">Win a Match</span>
+                                <span class="challenge-reward">+250 XP</span>
+                            </div>
+                            <span class="challenge-progress">0/1</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Center - Character Display & Party -->
+            <div class="lobby-center">
+                <!-- Player Name Tag (above character) -->
+                <div class="player-name-tag" id="player-name-tag">
+                    <input type="text" id="player-name" placeholder="ENTER NAME" maxlength="16">
+                    <span class="player-status" id="player-status">NOT READY</span>
+                </div>
+                
+                <!-- Party Slots Container -->
+                <div class="party-container">
+                    <!-- Left Party Slots -->
+                    <div class="party-slots-side party-left">
+                        <div class="party-slot" data-slot="3" id="party-slot-3">
+                            <div class="slot-ring"></div>
+                            <div class="slot-content">
+                                <span class="slot-icon">+</span>
+                            </div>
+                            <span class="slot-label">INVITE</span>
+                        </div>
+                        <div class="party-slot" data-slot="1" id="party-slot-1">
+                            <div class="slot-ring"></div>
+                            <div class="slot-content">
+                                <span class="slot-icon">+</span>
+                            </div>
+                            <span class="slot-label">INVITE</span>
+                        </div>
+                    </div>
+                    
+                    <!-- Center Character (handled by 3D canvas) -->
+                    <div class="character-spotlight">
+                        <!-- 3D model renders here via canvas -->
+                    </div>
+                    
+                    <!-- Right Party Slots -->
+                    <div class="party-slots-side party-right">
+                        <div class="party-slot" data-slot="2" id="party-slot-2">
+                            <div class="slot-ring"></div>
+                            <div class="slot-content">
+                                <span class="slot-icon">+</span>
+                            </div>
+                            <span class="slot-label">INVITE</span>
+                        </div>
+                        <div class="party-slot" data-slot="4" id="party-slot-4">
+                            <div class="slot-ring"></div>
+                            <div class="slot-content">
+                                <span class="slot-icon">+</span>
+                            </div>
+                            <span class="slot-label">INVITE</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Right Panel - Game Mode & Play -->
+            <div class="lobby-right-panel">
+                <!-- Player Rank Display -->
+                <div class="player-rank-section">
+                    <span class="rank-label">YOUR RANK</span>
+                    <div class="player-rank-display">
+                        <span class="rank-icon">🥈</span>
+                        <span class="rank-tier">Silver</span>
+                        <span class="rank-elo">1000 ELO</span>
+                    </div>
+                </div>
+                
+                <!-- Game Mode Selection -->
+                <div class="game-mode-selector">
+                    <span class="mode-label">SELECT MODE</span>
+                    <div class="game-mode-grid" id="game-mode-grid">
+                        <div class="game-mode-card selected" data-mode="ffa">
+                            <span class="mode-card-icon">⚔️</span>
+                            <span class="mode-card-name">Free For All</span>
+                            <span class="mode-card-desc">Every player for themselves</span>
+                        </div>
+                        <div class="game-mode-card" data-mode="tdm">
+                            <span class="mode-card-icon">👥</span>
+                            <span class="mode-card-name">Team Deathmatch</span>
+                            <span class="mode-card-desc">Two teams battle for kills</span>
+                        </div>
+                        <div class="game-mode-card" data-mode="ctf">
+                            <span class="mode-card-icon">🚩</span>
+                            <span class="mode-card-name">Capture The Flag</span>
+                            <span class="mode-card-desc">Steal the enemy flag</span>
+                        </div>
+                        <div class="game-mode-card" data-mode="koth">
+                            <span class="mode-card-icon">👑</span>
+                            <span class="mode-card-name">King of the Hill</span>
+                            <span class="mode-card-desc">Control the hill to win</span>
+                        </div>
+                        <div class="game-mode-card" data-mode="random">
+                            <span class="mode-card-icon">🎲</span>
+                            <span class="mode-card-name">Random Mode</span>
+                            <span class="mode-card-desc">Surprise game mode</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Bottom Bar - Matchmaking -->
+        <div class="lobby-bottom-bar">
+            <!-- Left - Party Code -->
+            <div class="lobby-bottom-left">
+                <div class="party-code-display" id="party-code-display">
+                    <span class="party-code-label">PARTY CODE</span>
+                    <span class="party-code" id="party-code">------</span>
+                    <button class="copy-code-btn" id="btn-copy-code" title="Copy party code">📋</button>
+                </div>
+                <button class="btn btn-ghost btn-small" id="btn-join-party">JOIN PARTY</button>
+            </div>
+            
+            <!-- Center - Browse Rooms -->
+            <div class="lobby-bottom-center">
+                <button class="btn btn-ghost" id="btn-browse-rooms">
+                    BROWSE ROOMS
+                </button>
+            </div>
+            
+            <!-- Right - Play Button with Queue Status -->
+            <div class="lobby-bottom-right">
+                <div class="matchmaking-container" id="matchmaking-container">
+                    <button class="btn btn-matchmaking" id="btn-play">
+                        <div class="matchmaking-content" id="matchmaking-content">
+                            <span class="matchmaking-icon" id="matchmaking-icon">▶</span>
+                            <span class="matchmaking-text" id="matchmaking-text">PLAY!</span>
+                        </div>
+                        <div class="matchmaking-spinner hidden" id="matchmaking-spinner"></div>
+                        <div class="matchmaking-glow"></div>
+                    </button>
+                    <button class="btn btn-cancel-queue hidden" id="btn-cancel-queue">✕</button>
+                </div>
+                <div class="queue-timer hidden" id="queue-timer">
+                    <span class="queue-time" id="queue-time">0:00</span>
+                    <span class="queue-label">searching...</span>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Party Join Modal -->
+        <div class="party-modal" id="party-join-modal">
+            <div class="party-modal-content">
+                <h3 class="party-modal-title">JOIN PARTY</h3>
+                <input type="text" id="party-code-input" placeholder="ENTER CODE" maxlength="6">
+                <div class="party-modal-buttons">
+                    <button class="btn btn-secondary" id="btn-cancel-join">CANCEL</button>
+                    <button class="btn btn-primary" id="btn-confirm-join">JOIN</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loadout Selection Screen (Pre-match) -->
+    <div id="ability-screen" class="screen">
+        <div class="screen-bg cyber-bg"></div>
+        <div class="ability-content loadout-content">
+            <h2 class="screen-title">LOADOUT</h2>
+            <p class="screen-subtitle">Select your weapon and 2 abilities</p>
+            
+            <!-- Weapon Selection -->
+            <div class="loadout-section">
+                <h3 class="loadout-section-title">PRIMARY WEAPON</h3>
+                <div class="weapon-selection">
+                    <div class="selected-weapon" id="selected-weapon">
+                        <span class="weapon-icon" id="selected-weapon-icon">🔫</span>
+                        <span class="weapon-name" id="selected-weapon-name">Pistol</span>
+                    </div>
+                    <div class="weapon-grid" id="loadout-weapon-grid">
+                        <!-- Weapons populated by JS -->
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Ability Selection -->
+            <div class="loadout-section">
+                <h3 class="loadout-section-title">ABILITIES</h3>
+                <div class="ability-selection">
+                    <div class="selected-abilities">
+                        <div class="selected-slot" id="slot-1" data-slot="1">
+                            <span class="slot-key">Q</span>
+                            <span class="slot-label">SLOT 1</span>
+                            <div class="slot-ability" id="slot-1-ability"></div>
+                        </div>
+                        <div class="selected-slot" id="slot-2" data-slot="2">
+                            <span class="slot-key">E</span>
+                            <span class="slot-label">SLOT 2</span>
+                            <div class="slot-ability" id="slot-2-ability"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="ability-grid" id="ability-grid">
+                        <!-- Abilities populated by JS -->
+                    </div>
+                </div>
+            </div>
+            
+            <div class="ability-footer">
+                <button class="btn btn-secondary" id="btn-back-ability">← BACK</button>
+                <button class="btn btn-primary btn-glow" id="btn-confirm-abilities" disabled>
+                    <span class="btn-text">SAVE LOADOUT</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Shop Screen -->
+    <div id="shop-screen" class="screen">
+        <div class="screen-bg cyber-bg"></div>
+        <div class="shop-content">
+            <div class="shop-header">
+                <h2 class="screen-title">ARMORY</h2>
+                <div class="credits-display large">
+                    <span class="credits-icon">💎</span>
+                    <span class="credits-amount" id="shop-credits">1000</span>
+                </div>
+            </div>
+            
+            <div class="shop-tabs">
+                <button class="shop-tab active" data-tab="abilities">ABILITIES</button>
+                <button class="shop-tab" data-tab="weapons">WEAPONS</button>
+                <button class="shop-tab" data-tab="skins">SKINS</button>
+                <button class="shop-tab" data-tab="crates">CRATES</button>
+            </div>
+            
+            <div class="shop-grid" id="shop-grid">
+                <!-- Shop items populated by JS -->
+            </div>
+            
+            <button class="btn btn-secondary shop-back" id="btn-back-shop">← BACK TO MENU</button>
+        </div>
+    </div>
+
+    <!-- Options Screen -->
+    <div id="options-screen" class="screen">
+        <div class="screen-bg cyber-bg"></div>
+        <div class="options-content">
+            <h2 class="screen-title">OPTIONS</h2>
+            
+            <div class="options-tabs">
+                <button class="options-tab active" data-tab="keybindings">KEYBINDINGS</button>
+                <button class="options-tab" data-tab="audio">AUDIO</button>
+                <button class="options-tab" data-tab="graphics">GRAPHICS</button>
+            </div>
+            
+            <!-- Keybindings Tab -->
+            <div class="options-panel active" id="keybindings-panel">
+                <div class="keybindings-info">
+                    <p class="info-text">
+                        <span class="info-icon">💡</span>
+                        <strong>Jump-type abilities</strong> (Double Jump, High Jump) are triggered by the Jump key.
+                        <br><strong>Action-type abilities</strong> use Action 1 or Action 2 keys based on their slot.
+                    </p>
+                </div>
+                
+                <div class="keybindings-section">
+                    <h3 class="section-title">ABILITY ACTIONS</h3>
+                    <div class="keybindings-grid" id="keybindings-actions"></div>
+                </div>
+                
+                <div class="keybindings-section">
+                    <h3 class="section-title">MOVEMENT</h3>
+                    <div class="keybindings-grid" id="keybindings-movement"></div>
+                </div>
+                
+                <div class="keybindings-section">
+                    <h3 class="section-title">COMBAT</h3>
+                    <div class="keybindings-grid" id="keybindings-combat"></div>
+                </div>
+                
+                <div class="keybindings-section">
+                    <h3 class="section-title">UI</h3>
+                    <div class="keybindings-grid" id="keybindings-ui"></div>
+                </div>
+                
+                <div class="keybindings-footer">
+                    <button class="btn btn-secondary" id="btn-reset-keybindings">RESET TO DEFAULTS</button>
+                </div>
+            </div>
+            
+            <!-- Audio Tab -->
+            <div class="options-panel" id="audio-panel">
+                <div class="option-row">
+                    <span class="option-label">Master Volume</span>
+                    <input type="range" class="option-slider" id="volume-master" min="0" max="100" value="100">
+                    <span class="option-value" id="volume-master-value">100%</span>
+                </div>
+                <div class="option-row">
+                    <span class="option-label">SFX Volume</span>
+                    <input type="range" class="option-slider" id="volume-sfx" min="0" max="100" value="100">
+                    <span class="option-value" id="volume-sfx-value">100%</span>
+                </div>
+                <div class="option-row">
+                    <span class="option-label">Music Volume</span>
+                    <input type="range" class="option-slider" id="volume-music" min="0" max="100" value="50">
+                    <span class="option-value" id="volume-music-value">50%</span>
+                </div>
+            </div>
+            
+            <!-- Graphics Tab -->
+            <div class="options-panel" id="graphics-panel">
+                <div class="option-row">
+                    <span class="option-label">Quality</span>
+                    <select class="option-select" id="graphics-quality">
+                        <option value="low">Low</option>
+                        <option value="medium" selected>Medium</option>
+                        <option value="high">High</option>
+                    </select>
+                </div>
+                <div class="option-row">
+                    <span class="option-label">Shadows</span>
+                    <label class="option-toggle">
+                        <input type="checkbox" id="graphics-shadows">
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <div class="option-row">
+                    <span class="option-label">Mouse Sensitivity</span>
+                    <input type="range" class="option-slider" id="mouse-sensitivity" min="1" max="100" value="50">
+                    <span class="option-value" id="mouse-sensitivity-value">50</span>
+                </div>
+            </div>
+            
+            <div class="options-footer">
+                <button class="btn btn-secondary" id="btn-back-options">← BACK TO MENU</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Keybinding Modal (for rebinding keys) -->
+    <div class="keybind-modal" id="keybind-modal">
+        <div class="keybind-modal-content">
+            <h3 class="keybind-modal-title">PRESS A KEY</h3>
+            <p class="keybind-modal-action" id="keybind-modal-action">Jump</p>
+            <p class="keybind-modal-hint">Press any key to bind, or ESC to cancel</p>
+        </div>
+    </div>
+
+    <!-- Room Browser Screen -->
+    <div id="browser-screen" class="screen">
+        <div class="screen-bg"></div>
+        <div class="browser-content">
+            <div class="browser-header">
+                <h2 class="screen-title">ACTIVE ARENAS</h2>
+                <button class="btn btn-icon-only" id="btn-refresh">↻</button>
+            </div>
+            <div class="room-list" id="room-list">
+                <div class="room-empty">No active arenas. Create one!</div>
+            </div>
+            <div class="browser-footer">
+                <button class="btn btn-secondary" id="btn-back-to-menu">← BACK</button>
+                <button class="btn btn-primary" id="btn-create-room">+ CREATE ARENA</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Lobby Screen -->
+    <div id="lobby-screen" class="screen">
+        <div class="screen-bg"></div>
+        <div class="lobby-content">
+            <div class="lobby-header">
+                <h2 id="room-name">ARENA ALPHA</h2>
+                <span class="room-code">CODE: <span id="room-code">XXXX</span></span>
+            </div>
+            
+            <!-- Map Selection (Admin sees selector, others see current map) -->
+            <div class="map-selector" id="map-selector">
+                <div class="map-selector-header">
+                    <span class="map-label">MAP</span>
+                    <span class="map-current">Loading...</span>
+                </div>
+            </div>
+            
+            <div class="player-list-container">
+                <h3>PLAYERS</h3>
+                <div class="player-list" id="player-list"></div>
+            </div>
+            
+            <div class="lobby-footer">
+                <button class="btn btn-secondary" id="btn-leave-room">LEAVE</button>
+                <button class="btn btn-primary btn-glow" id="btn-ready">READY UP</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Map Voting Screen (Overlay) -->
+    <div id="map-vote-screen" class="map-vote-screen">
+        <!-- Content populated by JS -->
+    </div>
+
+    <!-- Game Screen -->
+    <div id="game-screen" class="screen">
+        <canvas id="game-canvas"></canvas>
+        
+        <!-- HUD -->
+        <div class="hud">
+            <!-- Top HUD -->
+            <div class="hud-top">
+                <div class="timer-container">
+                    <span class="timer" id="game-timer">3:00</span>
+                </div>
+                <div class="kills-display">
+                    <span class="kills-label">KILLS</span>
+                    <span class="kills-value" id="kill-count">0</span>
+                </div>
+            </div>
+            
+            <!-- Bottom HUD -->
+            <div class="hud-bottom">
+                <!-- Health -->
+                <div class="health-container">
+                    <div class="health-bar">
+                        <div class="health-fill" id="health-fill"></div>
+                        <span class="health-text" id="health-text">100</span>
+                    </div>
+                </div>
+                
+                <!-- Abilities -->
+                <div class="abilities-hud">
+                    <div class="ability-slot" id="hud-ability-1">
+                        <span class="ability-key">Q</span>
+                        <div class="ability-icon" id="ability-1-icon">⬆️</div>
+                        <div class="ability-cooldown" id="ability-1-cooldown"></div>
+                    </div>
+                    <div class="ability-slot" id="hud-ability-2">
+                        <span class="ability-key">F</span>
+                        <div class="ability-icon" id="ability-2-icon">💨</div>
+                        <div class="ability-cooldown" id="ability-2-cooldown"></div>
+                    </div>
+                </div>
+                
+                <!-- Weapon Display Section -->
+                <div class="hud-bottom-right">
+                    <!-- Weapon Slots -->
+                    <div class="weapon-slots-container">
+                        <div class="weapon-slots" id="weapon-slots">
+                            <!-- Weapon slots populated by JS -->
+                        </div>
+                        <span class="weapon-switch-hint">X to switch</span>
+                    </div>
+                    
+                    <!-- Weapon & Ammo -->
+                    <div class="weapon-container">
+                        <span class="weapon-name" id="weapon-name">PISTOL</span>
+                        <div class="ammo-display">
+                            <span class="ammo-mag" id="ammo-mag">12</span>
+                            <span class="ammo-divider">/</span>
+                            <span class="ammo-reserve" id="ammo-reserve">48</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Crosshair - Weapon specific -->
+            <div class="crosshair" id="crosshair" data-weapon="pistol">
+                <div class="crosshair-scope"></div>
+                <div class="crosshair-spread"></div>
+                <div class="crosshair-spread-inner"></div>
+                <div class="crosshair-dot"></div>
+                <div class="crosshair-line crosshair-top"></div>
+                <div class="crosshair-line crosshair-right"></div>
+                <div class="crosshair-line crosshair-bottom"></div>
+                <div class="crosshair-line crosshair-left"></div>
+            </div>
+            
+            <!-- Kill Feed -->
+            <div class="kill-feed" id="kill-feed"></div>
+            
+            <!-- Hit Marker -->
+            <div class="hit-marker" id="hit-marker">
+                <div class="hit-line"></div>
+                <div class="hit-line"></div>
+                <div class="hit-line"></div>
+                <div class="hit-line"></div>
+            </div>
+            
+            <!-- Damage Vignette -->
+            <div class="damage-vignette" id="damage-vignette"></div>
+        </div>
+        
+        <!-- Mobile Controls -->
+        <div class="mobile-controls" id="mobile-controls">
+            <div class="joystick-container left" id="joystick-move">
+                <div class="joystick-base">
+                    <div class="joystick-stick"></div>
+                </div>
+            </div>
+            <div class="joystick-container right" id="joystick-look">
+                <div class="joystick-base">
+                    <div class="joystick-stick"></div>
+                </div>
+            </div>
+            <button class="mobile-btn shoot-btn" id="btn-shoot">🔫</button>
+            <button class="mobile-btn ability-btn-1" id="btn-ability-1">Q</button>
+            <button class="mobile-btn ability-btn-2" id="btn-ability-2">F</button>
+            <button class="mobile-btn aim-btn" id="btn-aim">🎯</button>
+            <button class="mobile-btn jump-btn" id="btn-jump">⬆</button>
+            <button class="mobile-btn switch-btn" id="btn-switch">🔪</button>
+        </div>
+        
+        <!-- Pause Menu -->
+        <div class="pause-menu" id="pause-menu">
+            <h2>PAUSED</h2>
+            <button class="btn btn-primary" id="btn-resume">RESUME</button>
+            <button class="btn btn-secondary" id="btn-quit">QUIT</button>
+        </div>
+        
+        <!-- Death Screen Overlay -->
+        <div class="death-screen" id="death-screen">
+            <div class="death-content">
+                <div class="death-skull">💀</div>
+                <h2 class="death-title">YOU DIED</h2>
+                <div class="death-killer">
+                    <span class="death-label">ELIMINATED BY</span>
+                    <span class="death-killer-name" id="death-killer-name">Unknown</span>
+                </div>
+                
+                <!-- Loadout Selection (Weapons + Abilities) -->
+                <div class="death-loadout">
+                    <h3 class="death-loadout-title">CHANGE LOADOUT</h3>
+                    
+                    <!-- Weapon Selection -->
+                    <div class="death-loadout-section">
+                        <span class="death-section-label">WEAPON</span>
+                        <div class="death-weapon-grid" id="death-weapon-grid">
+                            <!-- Weapons populated by JS -->
+                        </div>
+                    </div>
+                    
+                    <!-- Ability Selection -->
+                    <div class="death-loadout-section">
+                        <span class="death-section-label">ABILITIES</span>
+                        <div class="death-ability-slots">
+                            <div class="death-ability-slot" id="death-slot-1">
+                                <span class="death-slot-label">1</span>
+                                <span class="death-slot-icon" id="death-ability-1-icon">⬆️</span>
+                            </div>
+                            <div class="death-ability-slot" id="death-slot-2">
+                                <span class="death-slot-label">2</span>
+                                <span class="death-slot-icon" id="death-ability-2-icon">💨</span>
+                            </div>
+                        </div>
+                        <div class="death-ability-grid" id="death-ability-grid">
+                            <!-- Abilities populated by JS -->
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Auto-respawn countdown -->
+                <div class="death-countdown">
+                    <span class="death-countdown-label">AUTO-RESPAWN IN</span>
+                    <span class="death-countdown-timer" id="death-countdown-timer">5</span>
+                </div>
+                
+                <!-- Respawn Button (spawn faster) -->
+                <div class="death-respawn">
+                    <button class="btn btn-primary btn-glow btn-respawn" id="btn-respawn">
+                        <span class="btn-text">RESPAWN NOW</span>
+                    </button>
+                    <span class="death-respawn-hint">or wait for auto-respawn</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="gameover-screen" class="screen">
+        <div class="gameover-content">
+            <h1 class="gameover-title" id="gameover-title">MATCH COMPLETE</h1>
+            <div class="gameover-stats">
+                <div class="stat">
+                    <span class="stat-value" id="stat-kills">0</span>
+                    <span class="stat-label">KILLS</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-value" id="stat-deaths">0</span>
+                    <span class="stat-label">DEATHS</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-value" id="stat-credits">+250</span>
+                    <span class="stat-label">CREDITS</span>
+                </div>
+            </div>
+            <button class="btn btn-primary btn-glow" id="btn-continue">CONTINUE</button>
+        </div>
+    </div>
+
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="screen active">
+        <div class="loading-content">
+            <div class="loading-logo">
+                <span class="logo-dual">DUAL</span><span class="logo-edge">EDGE</span>
+            </div>
+            <div class="loading-bar">
+                <div class="loading-fill"></div>
+            </div>
+            <p class="loading-text">CONNECTING...</p>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://unpkg.com/three@0.159.0/build/three.min.js"></script>
+    <!-- Socket.IO with CDN + fallback to server-served version -->
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js" 
+            onerror="this.onerror=null;this.src='/socket.io/socket.io.js';"></script>
+    
+    <!-- Import map for ES modules -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.159.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.159.0/examples/jsm/"
+        }
+    }
+    </script>
+    
+    <!-- Game Systems (loaded before main) -->
+    <script src="/js/KeybindingSystem.js"></script>
+    <script src="/js/WeaponSystem.js"></script>
+    <script src="/js/ProjectileSystem.js"></script>
+    <script src="/js/AbilitySystem.js"></script>
+    <script src="/js/CameraController.js"></script>
+    <script src="/js/DebugTools.js"></script>
+    <script src="/js/MapSystem.js"></script>
+    <!-- PartySystem and LobbyScene are ES modules imported in UIManager.js -->
+    
+    <!-- Main Entry Point -->
+    <script type="module" src="/js/main.js"></script>
+</body>
+</html>

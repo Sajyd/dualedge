@@ -1,0 +1,58 @@
+{
+  "name": "dualedge",
+  "version": "1.0.0",
+  "description": "DUALEDGE - Fast-paced multiplayer arena shooter with customizable abilities",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "scripts": {
+    "start": "NODE_ENV=production node server/index.js",
+    "dev": "NODE_ENV=development nodemon server/index.js",
+    "server": "node server/index.js",
+    "client": "npx serve public -l 5000",
+    "client:open": "npx serve public -l 5000 --open",
+    "build": "npm run build:client",
+    "build:client": "esbuild client/js/main.js --bundle --outfile=public/js/bundle.js --minify",
+    "watch": "esbuild client/js/main.js --bundle --outfile=public/js/bundle.js --watch",
+    "health": "curl -s http://localhost:${PORT:-3001}/health",
+    "db:init": "node server/database/init.js",
+    "db:reset": "node -e \"require('./server/database/config').query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;').then(() => process.exit(0))\" && npm run db:init",
+    "cap:init": "npx cap init dualedge com.dualedge.game --web-dir=public",
+    "cap:add:ios": "npx cap add ios",
+    "cap:add:android": "npx cap add android",
+    "cap:sync": "npx cap sync",
+    "cap:open:ios": "npx cap open ios",
+    "cap:open:android": "npx cap open android"
+  },
+  "keywords": [
+    "game",
+    "multiplayer",
+    "arena",
+    "shooter",
+    "abilities",
+    "three.js",
+    "socket.io",
+    "real-time"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "bcrypt": "^5.1.1",
+    "express": "^4.18.2",
+    "pg": "^8.16.3",
+    "socket.io": "^4.7.2",
+    "socket.io-client": "^4.7.2",
+    "three": "^0.159.0",
+    "uuid": "^9.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^5.6.0",
+    "@capacitor/cli": "^5.6.0",
+    "@capacitor/core": "^5.6.0",
+    "@capacitor/ios": "^5.6.0",
+    "esbuild": "^0.19.8",
+    "nodemon": "^3.0.2"
+  }
+}

@@ -1,0 +1,33 @@
+# Dependencies
+node_modules
+npm-debug.log*
+
+# Development files
+.git
+.gitignore
+.env.local
+.env.*.local
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+*.log
+coverage
+.nyc_output
+
+# Documentation
+README.md
+docs
+
+# Mobile builds
+ios
+android
+

@@ -1,0 +1,8 @@
+{
+  "appId": "com.dualedge.game",
+  "appName": "DUALEDGE",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https"
+  }
+}
