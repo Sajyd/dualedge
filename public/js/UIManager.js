@@ -71,6 +71,19 @@ export class UIManager {
         this.bindClick('btn-options', () => this.showScreen('options'));
         this.bindClick('btn-browse-rooms', () => this.showScreen('browser'));
         
+        // Account & Leaderboard
+        this.bindClick('btn-account', () => this.showAuthModal());
+        this.bindClick('btn-leaderboard', () => this.showLeaderboardModal());
+        this.bindClick('auth-modal-close', () => this.hideAuthModal());
+        this.bindClick('leaderboard-modal-close', () => this.hideLeaderboardModal());
+        this.bindClick('tab-login', () => this.showAuthTab('login'));
+        this.bindClick('tab-register', () => this.showAuthTab('register'));
+        this.bindClick('btn-play-guest', () => this.playAsGuest());
+        
+        // Auth form submissions
+        this.setupAuthForms();
+        this.setupLeaderboardTabs();
+        
         // Ability screen
         this.bindClick('btn-back-ability', () => this.showScreen('menu'));
         this.bindClick('btn-confirm-abilities', () => this.onConfirmAbilities());
@@ -159,19 +172,21 @@ export class UIManager {
     }
     
     setupGameModeCards() {
-        const cards = document.querySelectorAll('.game-mode-card');
-        cards.forEach(card => {
-            card.addEventListener('click', () => {
-                const mode = card.dataset.mode;
-                if (mode) {
-                    this.selectGameMode(mode);
-                    
-                    // Update the app's selected game mode
-                    if (this.app) {
-                        this.app.selectedGameMode = mode;
-                    }
-                }
+        const header = document.getElementById('mode-selector-header');
+        const selector = document.getElementById('game-mode-selector');
+        
+        if (header && selector) {
+            header.addEventListener('click', (e) => {
+                e.stopPropagation(); // Prevent document listener from immediately closing it
+                selector.classList.toggle('open');
             });
+        }
+
+        // Close when clicking outside
+        document.addEventListener('click', (e) => {
+            if (selector && selector.classList.contains('open') && !selector.contains(e.target)) {
+                selector.classList.remove('open');
+            }
         });
     }
     
@@ -244,13 +259,20 @@ export class UIManager {
         this.app.playerName = name;
         localStorage.setItem('dualedge_name', name);
         
+        // Check if in a party with others (not leader)
+        if (this.app.party?.hasParty() && !this.app.party.isLeader) {
+            // Party member - toggle ready status
+            this.app.party.toggleReady();
+            return;
+        }
+        
         // Check if abilities are selected, if not use defaults
         if (!this.app.selectedAbilities || this.app.selectedAbilities.filter(a => a).length < 2) {
             // Use default abilities
             this.app.selectedAbilities = ['doubleJump', 'dash'];
         }
         
-        // Start matchmaking directly - don't go to loadout screen
+        // Leader or solo - Start matchmaking
         this.app.startMatchmaking();
     }
     
@@ -276,14 +298,22 @@ export class UIManager {
             this.lobbyScene.start();
         }
         
-        // Initialize party system
-        if (!this.partySystem) {
-            this.partySystem = new PartySystem(this.app);
-            this.partySystem.initialize();
+        // Use the party system from app (already initialized)
+        this.partySystem = this.app.party;
+        
+        // Create a party automatically so the player has a code to share
+        if (this.partySystem && !this.partySystem.partyCode) {
+            // Wait a bit for socket to be fully ready
+            setTimeout(() => {
+                if (!this.partySystem.partyCode) {
+                    this.partySystem.createParty();
+                }
+            }, 500);
         }
         
         // Update UI with current party state
         this.updatePartyUI();
+        this.populateGameModes();
         this.updateGameModeUI();
     }
     
@@ -299,9 +329,15 @@ export class UIManager {
     }
     
     updatePartyUI() {
+        if (!this.partySystem) {
+            this.partySystem = this.app.party;
+        }
         if (!this.partySystem) return;
         
         const partyInfo = this.partySystem.getPartyInfo();
+        const socket = this.app.network?.socket;
+        const mySocketId = socket?.id;
+        const isSolo = partyInfo.members.length < 2;
         
         // Update party code display
         const codeEl = document.getElementById('party-code');
@@ -310,8 +346,8 @@ export class UIManager {
         }
         
         // Update party slots
-        for (let i = 1; i <= 4; i++) {
-            const slot = document.getElementById(`party-slot-${i}`);
+        for (let i = 0; i < 4; i++) {
+            const slot = document.getElementById(`party-slot-${i + 1}`);
             if (!slot) continue;
             
             const member = partyInfo.members.find(m => m.slot === i);
@@ -320,21 +356,30 @@ export class UIManager {
             
             if (member) {
                 // Slot is filled
+                const isMe = member.id === mySocketId;
+                const isLeader = member.isLeader;
                 slot.classList.add('filled');
+                slot.classList.toggle('is-me', isMe);
+                slot.classList.toggle('is-leader', isLeader && !isSolo);
+                
                 if (slotContent) {
+                    const statusText = (isLeader && !isSolo) ? '👑 LEADER' : (member.ready ? '✓ READY' : 'NOT READY');
+                    const statusClass = (member.ready || (isLeader && !isSolo)) ? 'ready' : '';
+                    
                     slotContent.innerHTML = `
                         <div class="slot-member-info">
-                            <span class="slot-member-name">${this.escapeHtml(member.name)}</span>
-                            <span class="slot-member-status ${member.ready ? 'ready' : ''}">${member.ready ? 'READY' : 'NOT READY'}</span>
+                            <span class="slot-member-name">${this.escapeHtml(member.name)}${isMe ? ' (You)' : ''}</span>
+                            <span class="slot-member-status ${statusClass}">${statusText}</span>
                         </div>
+                        ${partyInfo.isLeader && !isLeader && !isMe ? `<button class="kick-btn" onclick="app.party.kickPlayer('${member.id}')">✕</button>` : ''}
                     `;
                 }
                 if (slotLabel) {
-                    slotLabel.textContent = member.isLeader ? '👑 LEADER' : 'MEMBER';
+                    slotLabel.textContent = (isLeader && !isSolo) ? '👑 HOST' : (isMe ? 'YOU' : 'MEMBER');
                 }
             } else {
                 // Slot is empty
-                slot.classList.remove('filled');
+                slot.classList.remove('filled', 'is-me', 'is-leader');
                 if (slotContent) {
                     slotContent.innerHTML = '<span class="slot-icon">+</span>';
                 }
@@ -344,12 +389,67 @@ export class UIManager {
             }
         }
         
-        // Update player status display
-        const localMember = partyInfo.members.find(m => m.id === this.partySystem?.playerId);
+        // Update player status display (for non-leaders, show ready button)
+        const localMember = partyInfo.members.find(m => m.id === mySocketId);
         const statusEl = document.getElementById('player-status');
         if (statusEl && localMember) {
-            statusEl.textContent = localMember.ready ? 'READY' : 'NOT READY';
+            if (localMember.isLeader && !isSolo) {
+                statusEl.textContent = '👑 HOST';
+                statusEl.classList.add('ready');
+            } else {
+                statusEl.textContent = localMember.ready ? '✓ READY' : 'NOT READY';
             statusEl.classList.toggle('ready', localMember.ready);
+            }
+        }
+        
+        // Update play button based on leader status
+        const playBtn = document.getElementById('btn-play');
+        const playContent = playBtn?.querySelector('.matchmaking-content');
+        
+        if (partyInfo.members.length > 1) {
+            // In a party with others
+            if (partyInfo.isLeader) {
+                // Leader - show PLAY! but only enable if all ready
+                if (playContent) playContent.innerHTML = '🎮 PLAY!';
+                playBtn?.classList.remove('is-member');
+                if (!partyInfo.allReady && partyInfo.members.length > 1) {
+                    playBtn?.setAttribute('title', 'Waiting for all party members to ready up');
+                } else {
+                    playBtn?.removeAttribute('title');
+                }
+            } else {
+                // Member - show Ready button
+                if (playContent) {
+                    playContent.innerHTML = localMember?.ready ? '✓ READY' : 'READY UP';
+                }
+                playBtn?.classList.add('is-member');
+                playBtn?.setAttribute('title', 'Toggle ready status');
+            }
+        } else {
+            // Solo - normal play button
+            if (playContent) playContent.innerHTML = '🎮 PLAY!';
+            playBtn?.classList.remove('is-member');
+            playBtn?.removeAttribute('title');
+        }
+        
+        // Update party status indicator
+        this.updatePartyStatusIndicator(partyInfo);
+    }
+    
+    updatePartyStatusIndicator(partyInfo) {
+        let indicator = document.getElementById('party-status-indicator');
+        
+        if (partyInfo.status === 'queuing') {
+            if (!indicator) {
+                indicator = document.createElement('div');
+                indicator.id = 'party-status-indicator';
+                indicator.className = 'party-status-indicator';
+                document.querySelector('.lobby-content')?.appendChild(indicator);
+            }
+            indicator.innerHTML = '🔍 Finding match...';
+            indicator.classList.add('queuing');
+        } else if (indicator) {
+            indicator.remove();
         }
     }
     
@@ -362,7 +462,18 @@ export class UIManager {
     }
     
     copyPartyCode() {
+        if (!this.partySystem) {
+            this.partySystem = this.app.party;
+        }
         if (!this.partySystem) return;
+        
+        // Create party if none exists
+        if (!this.partySystem.partyCode) {
+            this.partySystem.createParty();
+            // Wait for party to be created then copy
+            setTimeout(() => this.copyPartyCode(), 500);
+            return;
+        }
         
         const code = this.partySystem.partyCode;
         if (code) {
@@ -396,6 +507,9 @@ export class UIManager {
     
     async joinPartyFromModal() {
         const input = document.getElementById('party-code-input');
+        if (!this.partySystem) {
+            this.partySystem = this.app.party;
+        }
         if (!input || !this.partySystem) return;
         
         const code = input.value.trim().toUpperCase();
@@ -405,9 +519,10 @@ export class UIManager {
         }
         
         try {
-            await this.partySystem.joinParty(code);
+            // The joinParty will trigger partyJoined event which updates the UI
+            this.partySystem.joinParty(code);
             this.hideJoinPartyModal();
-            this.showNotification('Joined party successfully!', 'success');
+            // UI will be updated when partyJoined/partyUpdate events are received
         } catch (error) {
             this.showNotification(error.message || 'Failed to join party', 'error');
         }
@@ -427,6 +542,17 @@ export class UIManager {
         if (this.gameModes[mode]) {
             this.selectedGameMode = mode;
             this.updateGameModeUI();
+            
+            // Close the selector
+            const selector = document.getElementById('game-mode-selector');
+            if (selector) {
+                selector.classList.remove('open');
+            }
+
+            // Update the app's selected game mode
+            if (this.app) {
+                this.app.selectedGameMode = mode;
+            }
         }
     }
     
@@ -434,13 +560,21 @@ export class UIManager {
         const mode = this.gameModes[this.selectedGameMode];
         if (!mode) return;
         
-        const modeNameEl = document.querySelector('.mode-name');
-        const modeIconEl = document.querySelector('.mode-icon');
-        const modeDescEl = document.querySelector('.mode-desc');
+        // Update accordion header
+        const currentModeIcon = document.querySelector('.current-mode-display .mode-icon');
+        const currentModeName = document.querySelector('.current-mode-display .mode-name');
         
-        if (modeNameEl) modeNameEl.textContent = mode.name;
-        if (modeIconEl) modeIconEl.textContent = mode.icon;
-        if (modeDescEl) modeDescEl.textContent = mode.desc;
+        if (currentModeIcon) currentModeIcon.textContent = mode.icon;
+        if (currentModeName) currentModeName.textContent = mode.name;
+        
+        // Update queue screen/other UI that might use .mode-name
+        const legacyModeName = document.querySelector('.mode-name:not(.current-mode-display .mode-name)');
+        const legacyModeIcon = document.querySelector('.mode-icon:not(.current-mode-display .mode-icon)');
+        const legacyModeDesc = document.querySelector('.mode-desc');
+        
+        if (legacyModeName) legacyModeName.textContent = mode.name;
+        if (legacyModeIcon) legacyModeIcon.textContent = mode.icon;
+        if (legacyModeDesc) legacyModeDesc.textContent = mode.desc;
         
         // Update mode cards if they exist
         document.querySelectorAll('.game-mode-card').forEach(card => {
@@ -455,14 +589,17 @@ export class UIManager {
         container.innerHTML = Object.entries(this.gameModes).map(([id, mode]) => `
             <div class="game-mode-card ${id === this.selectedGameMode ? 'selected' : ''}" data-mode="${id}">
                 <span class="mode-card-icon">${mode.icon}</span>
-                <span class="mode-card-name">${mode.name}</span>
-                <span class="mode-card-desc">${mode.desc}</span>
+                <div class="mode-card-info">
+                    <span class="mode-card-name">${mode.name}</span>
+                    <span class="mode-card-desc">${mode.desc}</span>
+                </div>
             </div>
         `).join('');
         
         // Add click handlers
         container.querySelectorAll('.game-mode-card').forEach(card => {
-            card.addEventListener('click', () => {
+            card.addEventListener('click', (e) => {
+                e.stopPropagation(); // Prevent header click from triggering
                 this.selectGameMode(card.dataset.mode);
             });
         });
@@ -587,6 +724,277 @@ export class UIManager {
             this.app.network.leaveQueue();
         }
         this.hideQueueScreen('Matchmaking cancelled');
+    }
+    
+    // ==================== AUTH MODAL ====================
+    
+    setupAuthForms() {
+        const loginForm = document.getElementById('login-form');
+        const registerForm = document.getElementById('register-form');
+        
+        if (loginForm) {
+            loginForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                await this.handleLogin();
+            });
+        }
+        
+        if (registerForm) {
+            registerForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                await this.handleRegister();
+            });
+        }
+        
+        // Close modal on overlay click
+        const authModal = document.getElementById('auth-modal');
+        if (authModal) {
+            authModal.addEventListener('click', (e) => {
+                if (e.target === authModal) this.hideAuthModal();
+            });
+        }
+    }
+    
+    showAuthModal() {
+        const modal = document.getElementById('auth-modal');
+        if (modal) {
+            modal.classList.remove('hidden');
+            // If logged in, show profile instead
+            if (this.app.auth?.isLoggedIn()) {
+                this.showProfileView();
+            } else {
+                this.showAuthTab('login');
+            }
+        }
+    }
+    
+    hideAuthModal() {
+        const modal = document.getElementById('auth-modal');
+        if (modal) {
+            modal.classList.add('hidden');
+        }
+        // Clear errors
+        this.hideAuthError('login');
+        this.hideAuthError('register');
+    }
+    
+    showAuthTab(tab) {
+        const loginForm = document.getElementById('login-form');
+        const registerForm = document.getElementById('register-form');
+        const loginTab = document.getElementById('tab-login');
+        const registerTab = document.getElementById('tab-register');
+        const title = document.getElementById('auth-modal-title');
+        
+        if (tab === 'login') {
+            loginForm?.classList.remove('hidden');
+            registerForm?.classList.add('hidden');
+            loginTab?.classList.add('active');
+            registerTab?.classList.remove('active');
+            if (title) title.textContent = 'LOGIN';
+        } else {
+            loginForm?.classList.add('hidden');
+            registerForm?.classList.remove('hidden');
+            loginTab?.classList.remove('active');
+            registerTab?.classList.add('active');
+            if (title) title.textContent = 'CREATE ACCOUNT';
+        }
+    }
+    
+    async handleLogin() {
+        const username = document.getElementById('login-username')?.value;
+        const password = document.getElementById('login-password')?.value;
+        
+        if (!username || !password) {
+            this.showAuthError('login', 'Please fill in all fields');
+            return;
+        }
+        
+        const result = await this.app.auth?.login(username, password);
+        
+        if (result?.success) {
+            this.hideAuthModal();
+            this.updateAccountUI();
+            this.showNotification(`Welcome back, ${result.user.displayName || result.user.username}!`, 'success');
+            // Update player name
+            const nameInput = document.getElementById('player-name');
+            if (nameInput) nameInput.value = result.user.displayName || result.user.username;
+            this.app.playerName = result.user.displayName || result.user.username;
+        } else {
+            this.showAuthError('login', result?.error || 'Login failed');
+        }
+    }
+    
+    async handleRegister() {
+        const username = document.getElementById('register-username')?.value;
+        const email = document.getElementById('register-email')?.value;
+        const password = document.getElementById('register-password')?.value;
+        
+        if (!username || !email || !password) {
+            this.showAuthError('register', 'Please fill in all fields');
+            return;
+        }
+        
+        const result = await this.app.auth?.register(username, email, password);
+        
+        if (result?.success) {
+            this.hideAuthModal();
+            this.updateAccountUI();
+            this.showNotification(`Account created! Welcome, ${result.user.username}!`, 'success');
+            // Update player name
+            const nameInput = document.getElementById('player-name');
+            if (nameInput) nameInput.value = result.user.username;
+            this.app.playerName = result.user.username;
+        } else {
+            this.showAuthError('register', result?.error || 'Registration failed');
+        }
+    }
+    
+    playAsGuest() {
+        this.hideAuthModal();
+        this.showNotification('Playing as guest - stats won\'t be saved', 'info');
+    }
+    
+    showAuthError(form, message) {
+        const errorEl = document.getElementById(`${form}-error`);
+        if (errorEl) {
+            errorEl.textContent = message;
+            errorEl.classList.remove('hidden');
+        }
+    }
+    
+    hideAuthError(form) {
+        const errorEl = document.getElementById(`${form}-error`);
+        if (errorEl) {
+            errorEl.classList.add('hidden');
+        }
+    }
+    
+    updateAccountUI() {
+        const btn = document.getElementById('btn-account');
+        const avatar = document.getElementById('account-avatar');
+        const name = document.getElementById('account-name');
+        
+        if (this.app.auth?.isLoggedIn()) {
+            btn?.classList.add('logged-in');
+            if (avatar) avatar.textContent = '✓';
+            if (name) name.textContent = this.app.auth.getDisplayName();
+        } else {
+            btn?.classList.remove('logged-in');
+            if (avatar) avatar.textContent = '👤';
+            if (name) name.textContent = 'Guest';
+        }
+    }
+    
+    showProfileView() {
+        // For now, just show logout option
+        const title = document.getElementById('auth-modal-title');
+        if (title) title.textContent = 'PROFILE';
+        
+        const loginForm = document.getElementById('login-form');
+        const registerForm = document.getElementById('register-form');
+        loginForm?.classList.add('hidden');
+        registerForm?.classList.add('hidden');
+        
+        // TODO: Add profile view with logout button
+    }
+    
+    // ==================== LEADERBOARD MODAL ====================
+    
+    setupLeaderboardTabs() {
+        const tabs = document.querySelectorAll('.lb-tab');
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                tabs.forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+                this.loadLeaderboard(tab.dataset.tab);
+            });
+        });
+        
+        // Close modal on overlay click
+        const lbModal = document.getElementById('leaderboard-modal');
+        if (lbModal) {
+            lbModal.addEventListener('click', (e) => {
+                if (e.target === lbModal) this.hideLeaderboardModal();
+            });
+        }
+    }
+    
+    showLeaderboardModal() {
+        const modal = document.getElementById('leaderboard-modal');
+        if (modal) {
+            modal.classList.remove('hidden');
+            this.loadLeaderboard('global');
+        }
+    }
+    
+    hideLeaderboardModal() {
+        const modal = document.getElementById('leaderboard-modal');
+        if (modal) {
+            modal.classList.add('hidden');
+        }
+    }
+    
+    async loadLeaderboard(type = 'global') {
+        const listEl = document.getElementById('leaderboard-list');
+        if (!listEl) return;
+        
+        listEl.innerHTML = '<div class="leaderboard-loading">Loading...</div>';
+        
+        try {
+            const data = await this.app.auth?.getLeaderboard(type, 50);
+            
+            if (!data?.entries || data.entries.length === 0) {
+                listEl.innerHTML = '<div class="leaderboard-loading">No players yet. Be the first!</div>';
+                return;
+            }
+            
+            listEl.innerHTML = data.entries.map((entry, index) => {
+                const rank = entry.rank || index + 1;
+                const isYou = this.app.auth?.getUserId() === entry.id;
+                const isTop3 = rank <= 3;
+                
+                return `
+                    <div class="lb-entry ${isTop3 ? 'top-3' : ''} ${isYou ? 'you' : ''}">
+                        <span class="lb-rank ${rank <= 3 ? `lb-rank-${rank}` : ''}">#${rank}</span>
+                        <span class="lb-avatar">${this.getRankTier(entry.rank_points || 1000).icon}</span>
+                        <div class="lb-info">
+                            <span class="lb-name">${this.escapeHtml(entry.display_name || entry.username)}</span>
+                            <span class="lb-tier">${entry.rank_tier?.toUpperCase() || 'BRONZE'}</span>
+                        </div>
+                        <div class="lb-stats">
+                            <span class="lb-points">${entry.rank_points || 1000}</span>
+                            <span class="lb-kd">K/D: ${entry.kd_ratio || '0.00'}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            
+            // Update your rank
+            this.updateYourRank();
+            
+        } catch (error) {
+            console.error('Failed to load leaderboard:', error);
+            listEl.innerHTML = '<div class="leaderboard-loading">Failed to load leaderboard</div>';
+        }
+    }
+    
+    async updateYourRank() {
+        const yourRankEl = document.getElementById('your-rank');
+        if (!yourRankEl || !this.app.auth?.isLoggedIn()) {
+            if (yourRankEl) {
+                yourRankEl.querySelector('.your-rank-value').textContent = 'Login to track';
+            }
+            return;
+        }
+        
+        try {
+            const data = await this.app.auth?.getUserRank(this.app.auth.getUserId());
+            if (data?.globalRank) {
+                yourRankEl.querySelector('.your-rank-value').textContent = `#${data.globalRank}`;
+            }
+        } catch (error) {
+            console.error('Failed to get your rank:', error);
+        }
     }
     
     // ==================== MATCH FOUND ====================

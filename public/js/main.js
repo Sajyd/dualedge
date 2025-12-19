@@ -2,12 +2,16 @@
 import { Game } from './Game.js';
 import { UIManager } from './UIManager.js';
 import { NetworkManager } from './NetworkManager.js';
+import { AuthManager } from './AuthManager.js';
+import { PartySystem } from './PartySystem.js';
 
 class DualEdge {
     constructor() {
         this.game = null;
+        this.auth = new AuthManager(this);
         this.ui = new UIManager(this);
         this.network = new NetworkManager(this);
+        this.party = new PartySystem(this);
         
         this.currentRoom = null;
         this.player = null;
@@ -26,8 +30,13 @@ class DualEdge {
     init() {
         console.log('⚡ DUALEDGE initializing...');
         
-        // Load saved player name
-        this.playerName = localStorage.getItem('dualedge_name') || '';
+        // Load saved player name or use auth name
+        if (this.auth.isLoggedIn()) {
+            this.playerName = this.auth.getDisplayName();
+        } else {
+            this.playerName = localStorage.getItem('dualedge_name') || '';
+        }
+        
         const nameInput = document.getElementById('player-name');
         if (nameInput && this.playerName) {
             nameInput.value = this.playerName;
@@ -45,6 +54,9 @@ class DualEdge {
         // Show menu when ready
         setTimeout(() => {
             this.ui.showScreen('menu');
+            this.ui.updateAccountUI();
+            // Initialize party system after socket is connected
+            this.party.initialize();
         }, 1500);
     }
     
@@ -59,13 +71,27 @@ class DualEdge {
             this.selectedAbilities = ['doubleJump', 'dash'];
         }
         
-        // Get party members if in a party
-        const partyMembers = this.ui.partySystem?.members || [];
-        
         console.log(`🔍 Starting matchmaking for ${this.selectedGameMode}...`);
         
-        // Join matchmaking queue
-        this.network.joinQueue(this.selectedGameMode, partyMembers);
+        // If in a party with others, use party matchmaking (leader only)
+        if (this.party.hasParty()) {
+            if (!this.party.isLeader) {
+                this.ui.showNotification('Only the party leader can start matchmaking', 'error');
+                return;
+            }
+            if (!this.party.allReady()) {
+                this.ui.showNotification('All party members must be ready', 'error');
+                return;
+            }
+            // Update party game mode and start party matchmaking
+            this.party.setGameMode(this.selectedGameMode);
+            this.party.startMatchmaking();
+        } else {
+            // Solo matchmaking - create a party first
+            this.party.createParty();
+            // Then join queue normally
+            this.network.joinQueue(this.selectedGameMode, []);
+        }
     }
     
     /**

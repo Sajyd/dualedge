@@ -51,7 +51,16 @@ systemctl enable postgresql
 
 # Create database and user
 sudo -u postgres psql << EOF
-CREATE USER dualedge WITH PASSWORD 'dualedge_secure_password_change_me';
+-- Create or update user with new password
+DO \$\$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'dualedge') THEN
+        CREATE ROLE dualedge WITH LOGIN PASSWORD 'dualedge_secure_pass_2025';
+    ELSE
+        ALTER ROLE dualedge WITH PASSWORD 'dualedge_secure_pass_2025';
+    END IF;
+END
+\$\$;
 CREATE DATABASE dualedge OWNER dualedge;
 GRANT ALL PRIVILEGES ON DATABASE dualedge TO dualedge;
 \c dualedge
@@ -134,7 +143,7 @@ DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=dualedge
 DB_USER=dualedge
-DB_PASSWORD=dualedge_secure_password_change_me
+DB_PASSWORD=dualedge_secure_pass_2025
 NODE_ENV=production
 ENVVARS
 
@@ -161,7 +170,7 @@ echo "Database credentials:"
 echo "  Host: localhost"
 echo "  Database: dualedge"
 echo "  User: dualedge"
-echo "  Password: dualedge_secure_password_change_me"
+echo "  Password: dualedge_secure_pass_2025"
 echo ""
 echo "⚠️  IMPORTANT: Change the database password!"
 echo ""

@@ -39,9 +39,93 @@
             
             <!-- Right Side - Credits & Profile -->
             <div class="lobby-top-right">
+                <button class="lobby-nav-btn" id="btn-leaderboard">
+                    <span class="nav-icon">🏆</span>
+                    <span class="nav-label">RANKS</span>
+                </button>
                 <div class="credits-display">
                     <span class="credits-icon">💎</span>
                     <span class="credits-amount" id="menu-credits">1000</span>
+                </div>
+                <button class="account-btn" id="btn-account">
+                    <span class="account-avatar" id="account-avatar">👤</span>
+                    <span class="account-name" id="account-name">Guest</span>
+                </button>
+            </div>
+        </div>
+        
+        <!-- Auth Modal -->
+        <div class="modal-overlay hidden" id="auth-modal">
+            <div class="modal auth-modal">
+                <button class="modal-close" id="auth-modal-close">✕</button>
+                <div class="modal-header">
+                    <h2 class="modal-title" id="auth-modal-title">LOGIN</h2>
+                </div>
+                <div class="modal-tabs">
+                    <button class="modal-tab active" id="tab-login">LOGIN</button>
+                    <button class="modal-tab" id="tab-register">REGISTER</button>
+                </div>
+                
+                <!-- Login Form -->
+                <form class="auth-form" id="login-form">
+                    <div class="form-group">
+                        <label for="login-username">Username or Email</label>
+                        <input type="text" id="login-username" placeholder="Enter username or email" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="login-password">Password</label>
+                        <input type="password" id="login-password" placeholder="Enter password" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-full">LOGIN</button>
+                    <p class="auth-error hidden" id="login-error"></p>
+                </form>
+                
+                <!-- Register Form -->
+                <form class="auth-form hidden" id="register-form">
+                    <div class="form-group">
+                        <label for="register-username">Username</label>
+                        <input type="text" id="register-username" placeholder="Choose a username" minlength="3" maxlength="20" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="register-email">Email</label>
+                        <input type="email" id="register-email" placeholder="Enter email" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="register-password">Password</label>
+                        <input type="password" id="register-password" placeholder="Choose password (min 6 chars)" minlength="6" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-full">CREATE ACCOUNT</button>
+                    <p class="auth-error hidden" id="register-error"></p>
+                </form>
+                
+                <div class="auth-footer">
+                    <button class="btn btn-ghost btn-small" id="btn-play-guest">Continue as Guest</button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Leaderboard Modal -->
+        <div class="modal-overlay hidden" id="leaderboard-modal">
+            <div class="modal leaderboard-modal">
+                <button class="modal-close" id="leaderboard-modal-close">✕</button>
+                <div class="modal-header">
+                    <h2 class="modal-title">🏆 LEADERBOARD</h2>
+                </div>
+                <div class="leaderboard-tabs">
+                    <button class="lb-tab active" data-tab="global">GLOBAL</button>
+                    <button class="lb-tab" data-tab="weekly">WEEKLY</button>
+                    <button class="lb-tab" data-tab="kills">KILLS</button>
+                </div>
+                <div class="leaderboard-content">
+                    <div class="leaderboard-list" id="leaderboard-list">
+                        <div class="leaderboard-loading">Loading...</div>
+                    </div>
+                </div>
+                <div class="leaderboard-footer">
+                    <div class="your-rank" id="your-rank">
+                        <span class="your-rank-label">YOUR RANK</span>
+                        <span class="your-rank-value">#--</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -148,33 +232,20 @@
                 </div>
                 
                 <!-- Game Mode Selection -->
-                <div class="game-mode-selector">
-                    <span class="mode-label">SELECT MODE</span>
-                    <div class="game-mode-grid" id="game-mode-grid">
-                        <div class="game-mode-card selected" data-mode="ffa">
-                            <span class="mode-card-icon">⚔️</span>
-                            <span class="mode-card-name">Free For All</span>
-                            <span class="mode-card-desc">Every player for themselves</span>
+                <div class="game-mode-selector" id="game-mode-selector">
+                    <div class="mode-selector-header" id="mode-selector-header">
+                        <div class="current-mode-info">
+                            <span class="mode-label">CURRENT MODE</span>
+                            <div class="current-mode-display">
+                                <span class="mode-icon">⚔️</span>
+                                <span class="mode-name">Free For All</span>
+                            </div>
                         </div>
-                        <div class="game-mode-card" data-mode="tdm">
-                            <span class="mode-card-icon">👥</span>
-                            <span class="mode-card-name">Team Deathmatch</span>
-                            <span class="mode-card-desc">Two teams battle for kills</span>
-                        </div>
-                        <div class="game-mode-card" data-mode="ctf">
-                            <span class="mode-card-icon">🚩</span>
-                            <span class="mode-card-name">Capture The Flag</span>
-                            <span class="mode-card-desc">Steal the enemy flag</span>
-                        </div>
-                        <div class="game-mode-card" data-mode="koth">
-                            <span class="mode-card-icon">👑</span>
-                            <span class="mode-card-name">King of the Hill</span>
-                            <span class="mode-card-desc">Control the hill to win</span>
-                        </div>
-                        <div class="game-mode-card" data-mode="random">
-                            <span class="mode-card-icon">🎲</span>
-                            <span class="mode-card-name">Random Mode</span>
-                            <span class="mode-card-desc">Surprise game mode</span>
+                        <div class="mode-selector-arrow">▼</div>
+                    </div>
+                    <div class="game-mode-grid-container" id="game-mode-grid-container">
+                        <div class="game-mode-grid" id="game-mode-grid">
+                            <!-- Populated by JS -->
                         </div>
                     </div>
                 </div>

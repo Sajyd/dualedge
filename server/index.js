@@ -5,6 +5,7 @@ const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 const GameRoom = require('./GameRoom');
 const MatchmakingSystem = require('./MatchmakingSystem');
+const PartyManager = require('./PartyManager');
 
 // Database and routes
 const { initDatabase } = require('./database/init');
@@ -102,6 +103,9 @@ function createMatchmadeRoom(gameMode, mapId, maxPlayers) {
 // Initialize matchmaking system
 const matchmaking = new MatchmakingSystem(io, createMatchmadeRoom);
 
+// Initialize party manager
+const partyManager = new PartyManager(io);
+
 // Socket.io connection handling
 io.on('connection', (socket) => {
     console.log(`Player connected: ${socket.id}`);
@@ -145,7 +149,7 @@ io.on('connection', (socket) => {
     
     // Join matched game
     socket.on('joinMatch', (data) => {
-        const { roomId, playerName, team } = data;
+        const { roomId, playerName, team, userId } = data;
         const room = gameRooms.get(roomId);
         
         if (!room) {
@@ -156,7 +160,16 @@ io.on('connection', (socket) => {
         // Get player rank for matchmaking
         const rank = matchmaking.getPlayerRank(socket.id);
         
-        const player = room.addPlayer(socket.id, playerName, team, { rank: rank.elo });
+        // Store user ID on socket for tracking
+        if (userId) {
+            socket.userId = userId;
+        }
+        
+        const player = room.addPlayer(socket.id, playerName, team, { 
+            rank: rank.elo,
+            userId: userId || socket.userId || null
+        });
+        
         if (player) {
             playerRooms.set(socket.id, roomId);
             socket.join(roomId);
@@ -178,6 +191,101 @@ io.on('connection', (socket) => {
         }
     });
 
+    // ==================== PARTY EVENTS ====================
+    
+    // Create a new party
+    socket.on('createParty', (data) => {
+        const result = partyManager.createParty(socket.id, data?.playerName || 'Player');
+        socket.emit('partyCreated', result);
+    });
+    
+    // Join a party by code
+    socket.on('joinParty', (data) => {
+        const result = partyManager.joinParty(socket.id, data.code, data.playerName);
+        if (result.success) {
+            socket.emit('partyJoined', result);
+        } else {
+            socket.emit('partyError', { error: result.error });
+        }
+    });
+    
+    // Leave current party
+    socket.on('leaveParty', () => {
+        const result = partyManager.leaveParty(socket.id);
+        socket.emit('partyLeft', result);
+    });
+    
+    // Toggle ready state
+    socket.on('partyReady', () => {
+        const result = partyManager.toggleReady(socket.id);
+        socket.emit('readyToggled', result);
+    });
+    
+    // Kick a player (leader only)
+    socket.on('partyKick', (data) => {
+        const result = partyManager.kickPlayer(socket.id, data.targetId);
+        if (!result.success) {
+            socket.emit('partyError', { error: result.error });
+        }
+    });
+    
+    // Set party game mode (leader only)
+    socket.on('setPartyGameMode', (data) => {
+        const result = partyManager.setGameMode(socket.id, data.gameMode);
+        if (!result.success) {
+            socket.emit('partyError', { error: result.error });
+        }
+    });
+    
+    // Get current party info
+    socket.on('getParty', () => {
+        const party = partyManager.getPlayerParty(socket.id);
+        socket.emit('partyInfo', { party });
+    });
+    
+    // Start matchmaking for party (leader only)
+    socket.on('partyStartMatchmaking', (data) => {
+        const result = partyManager.startMatchmaking(socket.id);
+        
+        if (!result.success) {
+            socket.emit('partyError', { error: result.error });
+            return;
+        }
+        
+        // Format party members for matchmaking
+        const formattedMembers = result.partyMembers.map(m => ({
+            socketId: m.id,
+            name: m.name
+        }));
+        
+        // Add party to matchmaking queue
+        const queueResult = matchmaking.joinQueue(socket.id, {
+            name: data?.playerName || 'Player',
+            gameMode: result.gameMode,
+            partyMembers: formattedMembers,
+            partyCode: result.partyCode
+        });
+        
+        if (!queueResult.success) {
+            partyManager.cancelMatchmaking(socket.id);
+            socket.emit('partyError', { error: queueResult.message || 'Failed to start matchmaking' });
+        } else {
+            // Notify all party members that matchmaking started
+            result.partyMembers.forEach(member => {
+                io.to(member.id).emit('partyMatchmakingStarted', {
+                    gameMode: result.gameMode,
+                    partyCode: result.partyCode
+                });
+            });
+        }
+    });
+    
+    // Cancel matchmaking for party
+    socket.on('partyCancelMatchmaking', () => {
+        partyManager.cancelMatchmaking(socket.id);
+        matchmaking.leaveQueue(socket.id);
+    });
+
     // ==================== ROOM BROWSER EVENTS ====================
     
     // Get list of available rooms (custom games only)
@@ -186,15 +294,15 @@ io.on('connection', (socket) => {
         gameRooms.forEach((room, id) => {
             // Only show non-matchmade rooms in browser
             if (!room.isMatchmade) {
-                roomList.push({
-                    id: id,
-                    name: room.name,
-                    players: room.getPlayerCount(),
-                    maxPlayers: room.maxPlayers,
+            roomList.push({
+                id: id,
+                name: room.name,
+                players: room.getPlayerCount(),
+                maxPlayers: room.maxPlayers,
                     status: room.status,
                     gameMode: room.gameMode,
                     mapName: room.getMapName()
-                });
+            });
             }
         });
         socket.emit('roomList', roomList);
@@ -284,7 +392,7 @@ io.on('connection', (socket) => {
     });
 
     // ==================== GAME EVENTS ====================
-    
+
     // Player movement
     socket.on('playerMove', (data) => {
         const roomId = playerRooms.get(socket.id);
@@ -788,6 +896,9 @@ io.on('connection', (socket) => {
     // Disconnect handling
     socket.on('disconnect', () => {
         console.log(`Player disconnected: ${socket.id}`);
+        
+        // Leave party if in one
+        partyManager.handleDisconnect(socket.id);
         
         // Leave matchmaking queue if in one
         matchmaking.handleDisconnect(socket.id);

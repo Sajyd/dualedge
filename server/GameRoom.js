@@ -784,7 +784,7 @@ class GameRoom {
     }
 
     // ==================== PLAYER MANAGEMENT ====================
-    
+
     getSpawnForPlayer(player) {
         if (this.gameMode === 'ffa') {
             return this.mapConfig.randomSpawns;
@@ -804,7 +804,7 @@ class GameRoom {
             const mercCount = this.getTeamCount('merc');
             team = spyCount <= mercCount ? 'spy' : 'merc';
         }
-        
+
         // For FFA, no team assignment
         if (this.gameMode === 'ffa') {
             team = null;
@@ -828,7 +828,8 @@ class GameRoom {
             captures: 0, // For CTF
             hillTime: 0, // For KOTH
             isAdmin: socketId === this.adminId,
-            rank: options.rank || 1000 // Elo rating
+            rank: options.rank || 1000, // Elo rating
+            userId: options.userId || null // Database user ID for stats tracking
         };
 
         this.players.set(socketId, player);
@@ -876,12 +877,12 @@ class GameRoom {
         
         // Stop defuse if defusing player leaves (TDM bomb mode)
         if (this.bombs) {
-            this.bombs.forEach(bomb => {
-                if (bomb.defusingPlayer === socketId) {
-                    bomb.isBeingDefused = false;
-                    bomb.defusingPlayer = null;
-                }
-            });
+        this.bombs.forEach(bomb => {
+            if (bomb.defusingPlayer === socketId) {
+                bomb.isBeingDefused = false;
+                bomb.defusingPlayer = null;
+            }
+        });
         }
         
         // Handle lobby countdown if in countdown phase
@@ -1045,6 +1046,7 @@ class GameRoom {
     startGame() {
         this.stopLobbyCountdown();
         this.status = 'playing';
+        this.startedAt = Date.now();
         this.currentRound++;
         this.resetRound();
         
@@ -1072,7 +1074,7 @@ class GameRoom {
             // FFA: Player with most kills wins
             const scoreboard = this.getFFAScoreboard();
             const winner = scoreboard[0];
-            this.io.to(this.id).emit('gameOver', {
+                this.io.to(this.id).emit('gameOver', { 
                 winner: winner?.id,
                 winnerName: winner?.name,
                 reason: 'Time up! Highest kills wins!',
@@ -1086,8 +1088,8 @@ class GameRoom {
             this.io.to(this.id).emit('gameOver', {
                 winner: winner,
                 reason: 'Time up! Longest hill control wins!',
-                scores: this.scores
-            });
+                    scores: this.scores
+                });
         } else {
             // TDM/CTF: Team with most kills/captures wins
             const winner = this.scores.spies > this.scores.mercs ? 'spies' : 
@@ -1098,7 +1100,7 @@ class GameRoom {
                 scores: this.scores
             });
         }
-        this.endGame();
+                this.endGame();
     }
 
     resetRound() {
@@ -1106,7 +1108,7 @@ class GameRoom {
         
         // Reset bombs (TDM mode)
         if (this.gameMode === 'tdm') {
-            this.bombs = this.initBombs();
+        this.bombs = this.initBombs();
         }
         
         // Reset flags (CTF mode)
@@ -1156,6 +1158,7 @@ class GameRoom {
         if (this.status === 'ended' || this.status === 'voting') return;
         
         this.status = 'ended';
+        this.endedAt = Date.now();
         
         this.stopLobbyCountdown();
         
@@ -1172,6 +1175,9 @@ class GameRoom {
         this.respawnTimers.forEach(timer => clearTimeout(timer));
         this.respawnTimers.clear();
         
+        // Save match results to database
+        this.saveMatchToDatabase();
+        
         // Start map voting if there are players
         if (this.players.size > 0) {
             setTimeout(() => {
@@ -1179,6 +1185,86 @@ class GameRoom {
                     this.startMapVoting();
                 }
             }, 3000);
+        }
+    }
+    
+    async saveMatchToDatabase() {
+        try {
+            // Dynamic import to avoid breaking if DB isn't available
+            const Match = require('./database/models/Match');
+            const User = require('./database/models/User');
+            
+            // Determine winner
+            let winningTeam = null;
+            let winnerId = null;
+            
+            if (this.gameMode === 'ffa') {
+                // FFA: winner is player with most kills
+                let topPlayer = null;
+                let topKills = 0;
+                this.players.forEach((player, id) => {
+                    if (player.kills > topKills) {
+                        topKills = player.kills;
+                        topPlayer = { id, ...player };
+                    }
+                });
+                if (topPlayer) winnerId = topPlayer.userId || null;
+            } else {
+                // Team modes
+                winningTeam = this.scores.spies > this.scores.mercs ? 'spies' : 
+                             this.scores.mercs > this.scores.spies ? 'mercs' : null;
+            }
+            
+            // Calculate duration
+            const duration = this.startedAt ? Math.floor((this.endedAt - this.startedAt) / 1000) : 0;
+            
+            // Prepare player stats
+            const playerStats = [];
+            this.players.forEach((player, id) => {
+                const isWinner = this.gameMode === 'ffa' 
+                    ? (id === winnerId) 
+                    : (player.team === winningTeam?.replace('s', ''));
+                
+                playerStats.push({
+                    oduserId: player.userId || null,
+                    name: player.name,
+                    team: player.team,
+                    kills: player.kills || 0,
+                    deaths: player.deaths || 0,
+                    isWinner,
+                    leftEarly: false
+                });
+            });
+            
+            // Only save if there were authenticated players
+            const hasAuthPlayers = playerStats.some(p => p.oduserId);
+            if (!hasAuthPlayers) {
+                console.log(`📊 Match ${this.id}: No authenticated players, skipping DB save`);
+                return;
+            }
+            
+            // Create match record (if Match model exists)
+            if (Match && typeof Match.create === 'function') {
+                const match = await Match.create(this.gameMode, this.currentMapId, this.maxPlayers);
+                
+                // End the match with results
+                if (typeof Match.endMatch === 'function') {
+                    await Match.endMatch(match.id, {
+                        winningTeam,
+                        winnerId,
+                        duration,
+                        rounds: this.currentRound,
+                        scores: this.scores,
+                        playerStats,
+                        players: playerStats
+                    });
+                }
+                
+                console.log(`📊 Match ${this.id} saved to database`);
+            }
+        } catch (error) {
+            // Don't crash if DB isn't available
+            console.log(`⚠️ Could not save match to DB: ${error.message}`);
         }
     }
 
@@ -1265,20 +1351,20 @@ class GameRoom {
             if (this.gameModeConfig.teamBased && target.team === shooter.team) return;
             
             if (target.alive && this.checkHit(data.origin, data.direction, target.position)) {
-                const damage = 25;
-                target.health -= damage;
-                result.hit = {
-                    playerId: targetId,
-                    damage,
-                    remainingHealth: target.health
-                };
+                    const damage = 25;
+                    target.health -= damage;
+                    result.hit = {
+                        playerId: targetId,
+                        damage,
+                        remainingHealth: target.health
+                    };
 
-                if (target.health <= 0) {
-                    target.alive = false;
-                    target.deaths++;
-                    shooter.kills++;
-                    result.kill = { playerId: targetId };
-                    
+                    if (target.health <= 0) {
+                        target.alive = false;
+                        target.deaths++;
+                        shooter.kills++;
+                        result.kill = { playerId: targetId };
+                        
                     // Update team score for TDM
                     if (this.gameMode === 'tdm') {
                         const shooterTeam = shooter.team === 'spy' ? 'spies' : 'mercs';
@@ -1332,18 +1418,18 @@ class GameRoom {
                 const distance = this.getDistance(attacker.position, target.position);
                 if (distance < 2) {
                     const damage = 100; // Melee is lethal
-                    target.health -= damage;
-                    result.hit = {
-                        playerId: targetId,
-                        damage,
+                        target.health -= damage;
+                        result.hit = {
+                            playerId: targetId,
+                            damage,
                         remainingHealth: Math.max(0, target.health)
-                    };
+                        };
 
-                    if (target.health <= 0) {
-                        target.alive = false;
-                        target.deaths++;
-                        attacker.kills++;
-                        result.kill = { playerId: targetId };
+                        if (target.health <= 0) {
+                            target.alive = false;
+                            target.deaths++;
+                            attacker.kills++;
+                            result.kill = { playerId: targetId };
                         
                         // Update team score for TDM
                         if (this.gameMode === 'tdm') {

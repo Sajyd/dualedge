@@ -38,12 +38,48 @@ cd /var/www/dualedge
 # Install dependencies
 npm install --production
 
-# Initialize database (if PostgreSQL is running)
-npm run db:init 2>/dev/null || echo "⚠️ Database not available"
+# Set database environment variables if not already set
+export DB_HOST="${DB_HOST:-localhost}"
+export DB_PORT="${DB_PORT:-5432}"
+export DB_NAME="${DB_NAME:-dualedge}"
+export DB_USER="${DB_USER:-dualedge}"
+export DB_PASSWORD="${DB_PASSWORD:-dualedge_secure_pass_2025}"
 
-# Restart with PM2
+# Check if PostgreSQL is installed and running
+if command -v psql &> /dev/null; then
+    if systemctl is-active --quiet postgresql; then
+        echo "✅ PostgreSQL is running"
+    else
+        echo "⚠️ PostgreSQL installed but not running - starting it..."
+        sudo systemctl start postgresql
+        sleep 2
+    fi
+    
+    # Check if dualedge database exists, create if not
+    if sudo -u postgres psql -lqt | cut -d \| -f 1 | grep -qw dualedge; then
+        echo "✅ Database 'dualedge' exists"
+        # Ensure password is up to date
+        sudo -u postgres psql -c "ALTER USER dualedge WITH PASSWORD '$DB_PASSWORD';"
+    else
+        echo "📦 Creating database and user..."
+        sudo -u postgres psql -c "CREATE USER dualedge WITH PASSWORD '$DB_PASSWORD';" 2>/dev/null || \
+            sudo -u postgres psql -c "ALTER USER dualedge WITH PASSWORD '$DB_PASSWORD';"
+        sudo -u postgres psql -c "CREATE DATABASE dualedge OWNER dualedge;" 2>/dev/null || true
+        sudo -u postgres psql -d dualedge -c "GRANT ALL ON SCHEMA public TO dualedge;" 2>/dev/null || true
+    fi
+    
+    # Initialize database schema
+    DB_HOST=$DB_HOST DB_PORT=$DB_PORT DB_NAME=$DB_NAME DB_USER=$DB_USER DB_PASSWORD=$DB_PASSWORD \
+        npm run db:init || echo "⚠️ Database init had warnings (may be OK if tables exist)"
+else
+    echo "⚠️ PostgreSQL not installed - run scripts/setup-postgres.sh first for full functionality"
+    echo "   Game will still work but stats won't be saved"
+fi
+
+# Restart with PM2 and pass env vars
 pm2 delete dualedge 2>/dev/null || true
-pm2 start ecosystem.config.js --env production
+DB_HOST=$DB_HOST DB_PORT=$DB_PORT DB_NAME=$DB_NAME DB_USER=$DB_USER DB_PASSWORD=$DB_PASSWORD \
+    pm2 start ecosystem.config.js --env production
 pm2 save
 
 echo ""

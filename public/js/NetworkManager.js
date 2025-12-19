@@ -525,7 +525,9 @@ export class NetworkManager {
     }
     
     joinMatch(roomId, playerName, team) {
-        this.socket.emit('joinMatch', { roomId, playerName, team });
+        // Include userId if logged in for stats tracking
+        const userId = this.app.auth?.getUserId() || null;
+        this.socket.emit('joinMatch', { roomId, playerName, team, userId });
     }
     
     // ==================== ROOM ACTIONS ====================

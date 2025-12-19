@@ -1,19 +1,16 @@
 // DUALEDGE - Party System
-// Handles party creation, joining, and management
+// Handles party creation, joining, and management via Socket.IO
 
 export class PartySystem {
     constructor(app) {
         this.app = app;
-        this.partyId = null;
         this.partyCode = null;
         this.members = [];
         this.maxMembers = 4;
         this.isLeader = false;
         this.leaderId = null;
-        
-        // Party state
-        this.invites = [];
-        this.pendingInvite = null;
+        this.gameMode = 'ffa';
+        this.status = 'idle'; // idle, queuing, in_game
         
         // Generate a unique player ID if not exists
         this.playerId = localStorage.getItem('dualedge_player_id') || this.generatePlayerId();
@@ -24,126 +21,158 @@ export class PartySystem {
         return 'player_' + Math.random().toString(36).substring(2, 15);
     }
     
-    generatePartyCode() {
-        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        let code = '';
-        for (let i = 0; i < 6; i++) {
-            code += chars.charAt(Math.floor(Math.random() * chars.length));
+    /**
+     * Initialize party system - connect socket events
+     */
+    initialize() {
+        const socket = this.app.network?.socket;
+        if (!socket) {
+            console.warn('Cannot initialize party system - no socket connection');
+            return;
         }
-        return code;
+        
+        // Listen for party updates from server
+        socket.on('partyUpdate', (party) => {
+            this.handlePartyUpdate(party);
+        });
+        
+        socket.on('partyCreated', (data) => {
+            if (data.success) {
+                this.handlePartyUpdate(data.party);
+                console.log('🎉 Party created:', data.party.code);
+            }
+        });
+        
+        socket.on('partyJoined', (data) => {
+            if (data.success) {
+                this.handlePartyUpdate(data.party);
+                console.log('👥 Joined party:', data.party.code);
+                this.app.ui?.showNotification(`Joined party ${data.party.code}!`, 'success');
+            }
+        });
+        
+        socket.on('partyLeft', () => {
+            this.resetPartyState();
+            this.onPartyUpdated();
+        });
+        
+        socket.on('partyKicked', (data) => {
+            this.resetPartyState();
+            this.onPartyUpdated();
+            this.app.ui?.showNotification(data.reason || 'You were removed from the party', 'error');
+        });
+        
+        socket.on('partyError', (data) => {
+            console.error('Party error:', data.error);
+            this.app.ui?.showNotification(data.error, 'error');
+        });
+        
+        socket.on('partyInfo', (data) => {
+            if (data.party) {
+                this.handlePartyUpdate(data.party);
+            }
+        });
+        
+        socket.on('readyToggled', (data) => {
+            if (data.success) {
+                const member = this.members.find(m => m.id === socket.id);
+                if (member) member.ready = data.ready;
+                this.onPartyUpdated();
+            }
+        });
+        
+        // Party matchmaking started (for non-leaders)
+        socket.on('partyMatchmakingStarted', (data) => {
+            console.log('🔍 Party matchmaking started by leader');
+            this.status = 'queuing';
+            this.onPartyUpdated();
+            // Show queue screen for party members
+            this.app.ui?.showQueueScreen({
+                gameMode: data.gameMode,
+                partyCode: data.partyCode
+            });
+        });
+    }
+    
+    /**
+     * Handle party update from server
+     */
+    handlePartyUpdate(party) {
+        if (!party) return;
+        
+        const socket = this.app.network?.socket;
+        
+        this.partyCode = party.code;
+        this.members = party.members;
+        this.leaderId = party.leaderId;
+        this.isLeader = socket?.id === party.leaderId;
+        this.gameMode = party.gameMode || 'ffa';
+        this.status = party.status || 'idle';
+        this.maxMembers = party.maxMembers || 4;
+        
+        this.onPartyUpdated();
+    }
+    
+    /**
+     * Reset party state
+     */
+    resetPartyState() {
+        this.partyCode = null;
+        this.members = [];
+        this.isLeader = false;
+        this.leaderId = null;
+        this.gameMode = 'ffa';
+        this.status = 'idle';
     }
     
     /**
      * Create a new party with the local player as leader
      */
     createParty() {
+        const socket = this.app.network?.socket;
+        if (!socket) return null;
+        
         const playerName = localStorage.getItem('dualedge_name') || 'Player';
+        socket.emit('createParty', { playerName });
         
-        this.partyId = 'party_' + Date.now();
-        this.partyCode = this.generatePartyCode();
-        this.isLeader = true;
-        this.leaderId = this.playerId;
-        
-        this.members = [{
-            id: this.playerId,
-            name: playerName,
-            isLeader: true,
-            ready: false,
-            skin: 'default',
-            slot: 0
-        }];
-        
-        this.savePartyState();
-        this.onPartyUpdated();
-        
-        console.log('🎉 Party created:', this.partyCode);
-        return this.partyCode;
+        return true;
     }
     
     /**
      * Join an existing party by code
      */
-    async joinParty(code) {
-        // In a real implementation, this would connect to a server
-        // For now, we simulate local party joining
+    joinParty(code) {
+        const socket = this.app.network?.socket;
+        if (!socket) {
+            return Promise.reject(new Error('Not connected'));
+        }
+        
         const playerName = localStorage.getItem('dualedge_name') || 'Player';
+        socket.emit('joinParty', { code: code.toUpperCase().trim(), playerName });
         
-        // Check if party exists (in real app, would query server)
-        const savedParty = localStorage.getItem(`dualedge_party_${code}`);
-        if (!savedParty) {
-            throw new Error('Party not found');
-        }
-        
-        const partyData = JSON.parse(savedParty);
-        
-        if (partyData.members.length >= this.maxMembers) {
-            throw new Error('Party is full');
-        }
-        
-        // Add self to party
-        this.partyId = partyData.partyId;
-        this.partyCode = code;
-        this.isLeader = false;
-        this.leaderId = partyData.leaderId;
-        
-        const newMember = {
-            id: this.playerId,
-            name: playerName,
-            isLeader: false,
-            ready: false,
-            skin: 'default',
-            slot: partyData.members.length
-        };
-        
-        partyData.members.push(newMember);
-        this.members = partyData.members;
-        
-        this.savePartyState();
-        this.onPartyUpdated();
-        
-        console.log('🎉 Joined party:', code);
-        return true;
+        return Promise.resolve(true);
     }
     
     /**
      * Leave the current party
      */
     leaveParty() {
-        if (!this.partyId) return;
+        const socket = this.app.network?.socket;
+        if (!socket) return;
         
-        // Remove self from members
-        this.members = this.members.filter(m => m.id !== this.playerId);
-        
-        // If leader leaves, assign new leader
-        if (this.isLeader && this.members.length > 0) {
-            this.members[0].isLeader = true;
-            this.leaderId = this.members[0].id;
-        }
-        
-        this.savePartyState();
-        
-        // Reset local state
-        this.partyId = null;
-        this.partyCode = null;
-        this.isLeader = false;
-        this.leaderId = null;
-        this.members = [];
-        
+        socket.emit('leaveParty');
+        this.resetPartyState();
         this.onPartyUpdated();
-        
-        console.log('👋 Left party');
     }
     
     /**
-     * Invite a player to the party
+     * Toggle ready state
      */
-    invitePlayer(playerId) {
-        if (!this.partyId) {
-            this.createParty();
-        }
+    toggleReady() {
+        const socket = this.app.network?.socket;
+        if (!socket) return false;
         
-        // In real app, would send invite via server
-        console.log('📨 Invite sent to:', playerId);
+        socket.emit('partyReady');
         return true;
     }
     
@@ -156,36 +185,84 @@ export class PartySystem {
             return false;
         }
         
-        this.members = this.members.filter(m => m.id !== playerId);
+        const socket = this.app.network?.socket;
+        if (!socket) return false;
         
-        // Reassign slots
-        this.members.forEach((m, i) => m.slot = i);
-        
-        this.savePartyState();
-        this.onPartyUpdated();
-        
-        console.log('🚫 Player kicked:', playerId);
+        socket.emit('partyKick', { targetId: playerId });
         return true;
     }
     
     /**
-     * Toggle ready state
+     * Set game mode (leader only)
      */
-    toggleReady() {
-        const member = this.members.find(m => m.id === this.playerId);
-        if (member) {
-            member.ready = !member.ready;
-            this.savePartyState();
-            this.onPartyUpdated();
+    setGameMode(gameMode) {
+        if (!this.isLeader) {
+            console.error('Only party leader can change game mode');
+            return false;
         }
-        return member?.ready || false;
+        
+        const socket = this.app.network?.socket;
+        if (!socket) return false;
+        
+        socket.emit('setPartyGameMode', { gameMode });
+        return true;
+    }
+    
+    /**
+     * Start matchmaking (leader only)
+     */
+    startMatchmaking() {
+        if (!this.isLeader) {
+            this.app.ui?.showNotification('Only the party leader can start matchmaking', 'error');
+            return false;
+        }
+        
+        // Check if all members are ready
+        const allReady = this.allReady();
+        if (!allReady) {
+            this.app.ui?.showNotification('All party members must be ready', 'error');
+            return false;
+        }
+        
+        const socket = this.app.network?.socket;
+        if (!socket) return false;
+        
+        const playerName = localStorage.getItem('dualedge_name') || 'Player';
+        socket.emit('partyStartMatchmaking', { playerName });
+        
+        return true;
+    }
+    
+    /**
+     * Cancel matchmaking
+     */
+    cancelMatchmaking() {
+        const socket = this.app.network?.socket;
+        if (!socket) return;
+        
+        socket.emit('partyCancelMatchmaking');
     }
     
     /**
      * Check if all members are ready
      */
     allReady() {
-        return this.members.length > 0 && this.members.every(m => m.ready);
+        if (this.members.length === 0) return false;
+        return this.members.every(m => m.isLeader || m.ready);
+    }
+    
+    /**
+     * Check if in a party with others
+     */
+    hasParty() {
+        return this.partyCode && this.members.length > 1;
+    }
+    
+    /**
+     * Check if solo
+     */
+    isSolo() {
+        return !this.partyCode || this.members.length <= 1;
     }
     
     /**
@@ -210,47 +287,19 @@ export class PartySystem {
     }
     
     /**
-     * Update player skin
-     */
-    updateSkin(skin) {
-        const member = this.members.find(m => m.id === this.playerId);
-        if (member) {
-            member.skin = skin;
-            this.savePartyState();
-            this.onPartyUpdated();
-        }
-    }
-    
-    /**
-     * Save party state to localStorage (simulating server sync)
-     */
-    savePartyState() {
-        if (this.partyCode) {
-            const partyData = {
-                partyId: this.partyId,
-                partyCode: this.partyCode,
-                leaderId: this.leaderId,
-                members: this.members
-            };
-            localStorage.setItem(`dualedge_party_${this.partyCode}`, JSON.stringify(partyData));
-        }
-    }
-    
-    /**
      * Called when party state changes
      */
     onPartyUpdated() {
         // Dispatch event for UI to update
         const event = new CustomEvent('partyUpdated', {
-            detail: {
-                partyId: this.partyId,
-                partyCode: this.partyCode,
-                members: this.members,
-                isLeader: this.isLeader,
-                maxMembers: this.maxMembers
-            }
+            detail: this.getPartyInfo()
         });
         document.dispatchEvent(event);
+        
+        // Update lobby scene if available
+        if (this.app.lobbyScene) {
+            this.app.lobbyScene.updatePartyDisplay(this.getPartyInfo());
+        }
     }
     
     /**
@@ -258,23 +307,32 @@ export class PartySystem {
      */
     getPartyInfo() {
         return {
-            partyId: this.partyId,
             partyCode: this.partyCode,
             members: this.members,
             isLeader: this.isLeader,
             leaderId: this.leaderId,
             maxMembers: this.maxMembers,
-            memberCount: this.members.length
+            memberCount: this.members.length,
+            gameMode: this.gameMode,
+            status: this.status,
+            allReady: this.allReady()
         };
     }
     
     /**
-     * Initialize party system - create solo party by default
+     * Get current party code
      */
-    initialize() {
-        // Auto-create a party for the player
-        if (!this.partyId) {
-            this.createParty();
+    getCode() {
+        return this.partyCode;
+    }
+    
+    /**
+     * Refresh party from server
+     */
+    refresh() {
+        const socket = this.app.network?.socket;
+        if (socket) {
+            socket.emit('getParty');
         }
     }
 }
@@ -283,4 +341,3 @@ export class PartySystem {
 if (typeof window !== 'undefined') {
     window.PartySystem = PartySystem;
 }
-

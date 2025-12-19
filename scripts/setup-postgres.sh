@@ -21,11 +21,20 @@ sudo systemctl enable postgresql
 # Create database and user
 echo "🗄️ Creating database and user..."
 sudo -u postgres psql << EOF
--- Create user (change password in production!)
-CREATE USER dualedge WITH PASSWORD 'dualedge_password';
+-- Create or update user with new password
+DO \$\$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'dualedge') THEN
+        CREATE ROLE dualedge WITH LOGIN PASSWORD 'dualedge_secure_pass_2025';
+    ELSE
+        ALTER ROLE dualedge WITH PASSWORD 'dualedge_secure_pass_2025';
+    END IF;
+END
+\$\$;
 
--- Create database
-CREATE DATABASE dualedge OWNER dualedge;
+-- Create database if it doesn't exist
+SELECT 'CREATE DATABASE dualedge OWNER dualedge'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'dualedge')\gexec
 
 -- Grant privileges
 GRANT ALL PRIVILEGES ON DATABASE dualedge TO dualedge;
@@ -38,12 +47,12 @@ EOF
 echo ""
 echo "✅ PostgreSQL installed and configured!"
 echo ""
-echo "Database credentials (change in production!):"
+echo "Database credentials:"
 echo "  Host: localhost"
 echo "  Port: 5432"
 echo "  Database: dualedge"
 echo "  User: dualedge"
-echo "  Password: dualedge_password"
+echo "  Password: dualedge_secure_pass_2025"
 echo ""
 echo "Next steps:"
 echo "1. Update your .env file with these credentials"
