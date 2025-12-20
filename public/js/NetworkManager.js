@@ -4,7 +4,6 @@ export class NetworkManager {
         this.app = app;
         this.socket = null;
         this.connected = false;
-        this.availableRooms = [];
         
         // Matchmaking state
         this.inQueue = false;
@@ -115,12 +114,6 @@ export class NetworkManager {
         
         // ==================== ROOM EVENTS ====================
         
-        this.socket.on('roomList', (rooms) => {
-            console.log('📋 Room list:', rooms);
-            this.availableRooms = rooms;
-            this.app.ui.updateRoomList(rooms);
-        });
-        
         this.socket.on('roomCreated', (data) => {
             console.log('🏠 Room created:', data);
             // Auto-join the created room
@@ -136,10 +129,6 @@ export class NetworkManager {
             console.error('❌ Join error:', data.message);
             alert(data.message);
             this.app.ui.showScreen('menu');
-        });
-        
-        this.socket.on('roomListUpdated', () => {
-            this.getRooms();
         });
         
         this.socket.on('playerJoined', (data) => {
@@ -539,10 +528,6 @@ export class NetworkManager {
     }
     
     // ==================== ROOM ACTIONS ====================
-    
-    getRooms() {
-        this.socket.emit('getRooms');
-    }
     
     createRoom(name, options = {}) {
         this.socket.emit('createRoom', { 

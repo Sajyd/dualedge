@@ -8,11 +8,13 @@ export class UIManager {
     constructor(app) {
         this.app = app;
         this.currentScreen = 'loading';
-        this.screens = ['loading', 'menu', 'ability', 'shop', 'options', 'browser', 'lobby', 'game', 'gameover', 'queue'];
+        this.screens = ['loading', 'menu', 'ability', 'shop', 'options', 'lobby', 'game', 'gameover', 'queue'];
         
         // Loadout selection state
         this.selectedAbilities = [null, null];
         this.selectedWeapon = 'pistol'; // Default weapon
+        this.selectedCharacterSkin = 'default'; // Default character skin
+        this.selectedGunSkin = 'gun_default'; // Default gun skin
         this.currentSlot = 0;
         
         // Death screen loadout state
@@ -69,7 +71,6 @@ export class UIManager {
         this.bindClick('btn-shop', () => this.showScreen('shop'));
         this.bindClick('btn-loadout', () => this.showScreen('ability'));
         this.bindClick('btn-options', () => this.showScreen('options'));
-        this.bindClick('btn-browse-rooms', () => this.showScreen('browser'));
         
         // Account & Leaderboard
         this.bindClick('btn-account', () => this.showAuthModal());
@@ -97,11 +98,6 @@ export class UIManager {
         this.bindClick('btn-back-options', () => this.showScreen('menu'));
         this.bindClick('btn-reset-keybindings', () => this.resetKeybindings());
         this.setupOptionsTabs();
-        
-        // Browser
-        this.bindClick('btn-back-to-menu', () => this.showScreen('menu'));
-        this.bindClick('btn-create-room', () => this.app.createRoom());
-        this.bindClick('btn-refresh', () => this.app.refreshRooms());
         
         // Lobby
         this.bindClick('btn-leave-room', () => this.app.leaveRoom());
@@ -146,6 +142,9 @@ export class UIManager {
         
         // Listen for party updates
         document.addEventListener('partyUpdated', (e) => this.onPartyUpdated(e.detail));
+        
+        // Load saved loadout from localStorage
+        this.loadSavedLoadout();
         
         // Note: Player name display will be initialized in main.js init() after auth is ready
     }
@@ -206,6 +205,8 @@ export class UIManager {
         if (screenName === 'ability') {
             this.populateLoadoutWeaponGrid();
             this.populateAbilityGrid();
+            this.populateCharacterSkinsGrid();
+            this.populateGunSkinsGrid();
         } else if (screenName === 'shop') {
             this.populateShop();
         } else if (screenName === 'options') {
@@ -1486,8 +1487,109 @@ export class UIManager {
         if (nameEl && weapon) nameEl.textContent = weapon.name;
     }
     
+    // ==================== SKIN SELECTION ====================
+    
+    populateCharacterSkinsGrid() {
+        const grid = document.getElementById('character-skins-grid');
+        if (!grid) return;
+        
+        const skins = this.getSkinDefinitions().filter(s => s.type === 'character');
+        const owned = this.getOwnedItems().skins || [];
+        
+        // Default skin is always owned
+        if (!owned.includes('default')) owned.push('default');
+        
+        grid.innerHTML = skins.map(skin => {
+            const isOwned = owned.includes(skin.id);
+            const isSelected = skin.id === this.selectedCharacterSkin;
+            
+            return `
+                <div class="skin-item rarity-${skin.rarity} ${isSelected ? 'selected' : ''} ${!isOwned ? 'locked' : ''}" 
+                     data-skin="${skin.id}" data-owned="${isOwned}">
+                    <span class="skin-icon">${skin.icon}</span>
+                    <span class="skin-name">${skin.name}</span>
+                    <span class="skin-rarity"></span>
+                    ${!isOwned ? '<span class="lock-icon">🔒</span>' : ''}
+                </div>
+            `;
+        }).join('');
+        
+        // Add click handlers
+        grid.querySelectorAll('.skin-item:not(.locked)').forEach(item => {
+            item.addEventListener('click', () => {
+                grid.querySelectorAll('.skin-item').forEach(i => i.classList.remove('selected'));
+                item.classList.add('selected');
+                this.selectedCharacterSkin = item.dataset.skin;
+                this.updateSelectedSkinDisplay('character');
+            });
+        });
+        
+        this.updateSelectedSkinDisplay('character');
+    }
+    
+    populateGunSkinsGrid() {
+        const grid = document.getElementById('gun-skins-grid');
+        if (!grid) return;
+        
+        const skins = this.getGunSkinDefinitions();
+        const owned = this.getOwnedItems().gunSkins || [];
+        
+        // Default gun skin is always owned
+        if (!owned.includes('gun_default')) owned.push('gun_default');
+        
+        grid.innerHTML = skins.map(skin => {
+            const isOwned = owned.includes(skin.id);
+            const isSelected = skin.id === this.selectedGunSkin;
+            
+            return `
+                <div class="skin-item rarity-${skin.rarity} ${isSelected ? 'selected' : ''} ${!isOwned ? 'locked' : ''}" 
+                     data-skin="${skin.id}" data-owned="${isOwned}">
+                    <span class="skin-icon">${skin.icon}</span>
+                    <span class="skin-name">${skin.name}</span>
+                    <span class="skin-rarity"></span>
+                    ${!isOwned ? '<span class="lock-icon">🔒</span>' : ''}
+                </div>
+            `;
+        }).join('');
+        
+        // Add click handlers
+        grid.querySelectorAll('.skin-item:not(.locked)').forEach(item => {
+            item.addEventListener('click', () => {
+                grid.querySelectorAll('.skin-item').forEach(i => i.classList.remove('selected'));
+                item.classList.add('selected');
+                this.selectedGunSkin = item.dataset.skin;
+                this.updateSelectedSkinDisplay('gun');
+            });
+        });
+        
+        this.updateSelectedSkinDisplay('gun');
+    }
+    
+    updateSelectedSkinDisplay(type) {
+        if (type === 'character') {
+            const skins = this.getSkinDefinitions();
+            const skin = skins.find(s => s.id === this.selectedCharacterSkin) || skins.find(s => s.id === 'default');
+            
+            const iconEl = document.getElementById('selected-skin-icon');
+            const nameEl = document.getElementById('selected-skin-name');
+            
+            if (iconEl && skin) iconEl.textContent = skin.icon;
+            if (nameEl && skin) nameEl.textContent = skin.name;
+        } else if (type === 'gun') {
+            const skins = this.getGunSkinDefinitions();
+            const skin = skins.find(s => s.id === this.selectedGunSkin) || skins.find(s => s.id === 'gun_default');
+            
+            const iconEl = document.getElementById('selected-gun-skin-icon');
+            const nameEl = document.getElementById('selected-gun-skin-name');
+            
+            if (iconEl && skin) iconEl.textContent = skin.icon;
+            if (nameEl && skin) nameEl.textContent = skin.name;
+        }
+    }
+    
     onConfirmAbilities() {
-        if (this.selectedAbilities.filter(a => a).length !== 2) return;
+        // Allow saving even with less than 2 abilities selected
+        // (players can still play, just with fewer abilities)
         
         // Store selected abilities
         this.app.selectedAbilities = [...this.selectedAbilities];
@@ -1495,9 +1597,47 @@ export class UIManager {
         // Store selected weapon
         this.app.selectedWeapon = this.selectedWeapon;
         
+        // Store selected skins
+        this.app.selectedCharacterSkin = this.selectedCharacterSkin;
+        this.app.selectedGunSkin = this.selectedGunSkin;
+        
+        // Save loadout to localStorage
+        this.saveLoadout();
+        
         // Show notification and go back to menu
         this.showNotification('Loadout saved!', 'success');
         this.showScreen('menu');
+    }
+    
+    saveLoadout() {
+        const loadout = {
+            weapon: this.selectedWeapon,
+            abilities: this.selectedAbilities,
+            characterSkin: this.selectedCharacterSkin,
+            gunSkin: this.selectedGunSkin
+        };
+        localStorage.setItem('dualedge_loadout', JSON.stringify(loadout));
+    }
+    
+    loadSavedLoadout() {
+        const saved = localStorage.getItem('dualedge_loadout');
+        if (saved) {
+            try {
+                const loadout = JSON.parse(saved);
+                this.selectedWeapon = loadout.weapon || 'pistol';
+                this.selectedAbilities = loadout.abilities || [null, null];
+                this.selectedCharacterSkin = loadout.characterSkin || 'default';
+                this.selectedGunSkin = loadout.gunSkin || 'gun_default';
+                
+                // Apply to app
+                this.app.selectedAbilities = [...this.selectedAbilities];
+                this.app.selectedWeapon = this.selectedWeapon;
+                this.app.selectedCharacterSkin = this.selectedCharacterSkin;
+                this.app.selectedGunSkin = this.selectedGunSkin;
+            } catch (e) {
+                console.warn('Failed to load saved loadout:', e);
+            }
+        }
     }
     
     // ==================== SHOP ====================
@@ -1571,38 +1711,36 @@ export class UIManager {
                                 return `
                                     <div class="owned-crate-item rarity-${crate.rarity}" data-crate="${crate.id}">
                                         <span class="crate-icon">${crate.icon}</span>
-                                        <span class="crate-count">x${count}</span>
-                                        <button class="btn btn-open-crate" data-crate="${crate.id}">OPEN</button>
+                                        <div class="owned-crate-info">
+                                            <span class="crate-name">${crate.name}</span>
+                                            <span class="crate-count">x${count}</span>
+                                        </div>
+                                        <button class="btn btn-open-crate-modal" data-crate="${crate.id}">OPEN</button>
                                     </div>
                                 `;
-                            }).join('') || '<p class="no-crates">No crates yet!</p>'}
+                            }).join('') || '<p class="no-crates">No crates yet! Buy some above.</p>'}
                         </div>
                     </div>
                 </div>
                 
-                <!-- Center: Featured & Currency Exchange -->
+                <!-- Center: Buy Diamonds & Exchange -->
                 <div class="shop-section featured-section">
                     <h2 class="section-title">
-                        <span class="title-icon">⭐</span>
-                        FEATURED
+                        <span class="title-icon">💎</span>
+                        GET DIAMONDS
                     </h2>
                     
-                    <div class="featured-item">
-                        <div class="featured-banner legendary">
-                            <span class="featured-icon">👑</span>
-                            <div class="featured-info">
-                                <span class="featured-name">LEGENDARY CRATE</span>
-                                <span class="featured-desc">Guaranteed rare+ items, 50% ability chance!</span>
-                            </div>
-                            <div class="featured-price">
-                                <span class="currency-icon">💎</span>
-                                <span>400</span>
-                            </div>
+                    <button class="btn btn-buy-diamonds" id="btn-buy-diamonds">
+                        <span class="diamond-icon-big">💎</span>
+                        <div class="buy-diamonds-info">
+                            <span class="buy-diamonds-title">BUY DIAMONDS</span>
+                            <span class="buy-diamonds-desc">Use real money to get premium currency</span>
                         </div>
-                    </div>
+                        <span class="buy-arrow">→</span>
+                    </button>
                     
                     <div class="exchange-section">
-                        <h3 class="subsection-title">💎 DIAMOND SHOP</h3>
+                        <h3 class="subsection-title">💎 SPEND DIAMONDS</h3>
                         <div class="exchange-options">
                             <div class="exchange-item" data-exchange="coins_1000">
                                 <span class="exchange-icon">🪙</span>
@@ -1627,7 +1765,7 @@ export class UIManager {
                             </div>
                         </div>
                         
-                        <h3 class="subsection-title">🪙 COIN SHOP</h3>
+                        <h3 class="subsection-title">🪙 SPEND COINS</h3>
                         <div class="exchange-options">
                             <div class="exchange-item" data-exchange="reload_daily">
                                 <span class="exchange-icon">🔄</span>
@@ -1689,8 +1827,13 @@ export class UIManager {
     }
     
     buildCrateCard(crate, coins, diamonds) {
-        const canAffordCoins = crate.coinPrice && coins >= crate.coinPrice;
-        const canAffordDiamonds = crate.diamondPrice && diamonds >= crate.diamondPrice;
+        const price = crate.coinPrice || crate.diamondPrice;
+        const currency = crate.coinPrice ? 'coins' : 'diamonds';
+        const currencyIcon = crate.coinPrice ? '🪙' : '💎';
+        const balance = crate.coinPrice ? coins : diamonds;
+        const canAfford1 = balance >= price;
+        const canAfford5 = balance >= price * 5;
+        const canAfford10 = balance >= price * 10;
         const rarityInfo = this.getRarityInfo(crate.rarity);
         
         return `
@@ -1704,23 +1847,32 @@ export class UIManager {
                     <span class="crate-rarity">${rarityInfo.name}</span>
                     <p class="crate-desc">${crate.desc}</p>
                 </div>
-                <div class="crate-prices">
-                    ${crate.coinPrice ? `
-                        <button class="btn btn-buy-crate ${!canAffordCoins ? 'disabled' : ''}" 
-                                data-crate="${crate.id}" data-currency="coins" data-price="${crate.coinPrice}"
-                                ${!canAffordCoins ? 'disabled' : ''}>
-                            <span class="currency-icon">🪙</span>
-                            <span>${crate.coinPrice.toLocaleString()}</span>
-                        </button>
-                    ` : ''}
-                    ${crate.diamondPrice ? `
-                        <button class="btn btn-buy-crate ${!canAffordDiamonds ? 'disabled' : ''}" 
-                                data-crate="${crate.id}" data-currency="diamonds" data-price="${crate.diamondPrice}"
-                                ${!canAffordDiamonds ? 'disabled' : ''}>
-                            <span class="currency-icon">💎</span>
-                            <span>${crate.diamondPrice}</span>
-                        </button>
-                    ` : ''}
+                <div class="crate-price-display">
+                    <span class="price-label">Price:</span>
+                    <span class="price-value">
+                        <span class="currency-icon">${currencyIcon}</span>
+                        <span>${price.toLocaleString()}</span>
+                    </span>
+                </div>
+                <div class="crate-buy-options">
+                    <button class="btn btn-buy-crate-qty ${!canAfford1 ? 'disabled' : ''}" 
+                            data-crate="${crate.id}" data-currency="${currency}" data-price="${price}" data-qty="1"
+                            ${!canAfford1 ? 'disabled' : ''}>
+                        <span class="qty-text">x1</span>
+                        <span class="qty-price">${currencyIcon} ${price.toLocaleString()}</span>
+                    </button>
+                    <button class="btn btn-buy-crate-qty ${!canAfford5 ? 'disabled' : ''}" 
+                            data-crate="${crate.id}" data-currency="${currency}" data-price="${price}" data-qty="5"
+                            ${!canAfford5 ? 'disabled' : ''}>
+                        <span class="qty-text">x5</span>
+                        <span class="qty-price">${currencyIcon} ${(price * 5).toLocaleString()}</span>
+                    </button>
+                    <button class="btn btn-buy-crate-qty ${!canAfford10 ? 'disabled' : ''}" 
+                            data-crate="${crate.id}" data-currency="${currency}" data-price="${price}" data-qty="10"
+                            ${!canAfford10 ? 'disabled' : ''}>
+                        <span class="qty-text">x10</span>
+                        <span class="qty-price">${currencyIcon} ${(price * 10).toLocaleString()}</span>
+                    </button>
                 </div>
             </div>
         `;
@@ -1733,21 +1885,30 @@ export class UIManager {
             backBtn.addEventListener('click', () => this.showScreen('menu'));
         }
         
-        // Buy crate buttons
-        document.querySelectorAll('.btn-buy-crate').forEach(btn => {
+        // Buy diamonds button
+        const buyDiamondsBtn = document.getElementById('btn-buy-diamonds');
+        if (buyDiamondsBtn) {
+            buyDiamondsBtn.addEventListener('click', () => {
+                this.showPurchaseModal('diamonds', {});
+            });
+        }
+        
+        // Buy crate buttons - direct purchase with quantity
+        document.querySelectorAll('.btn-buy-crate-qty').forEach(btn => {
             btn.addEventListener('click', () => {
                 const crateId = btn.dataset.crate;
                 const currency = btn.dataset.currency;
                 const price = parseInt(btn.dataset.price);
-                this.buyCrate(crateId, currency, price);
+                const qty = parseInt(btn.dataset.qty);
+                this.buyCratesDirect(crateId, currency, price, qty);
             });
         });
         
-        // Open crate buttons
-        document.querySelectorAll('.btn-open-crate').forEach(btn => {
+        // Open crate buttons - open crate opening modal
+        document.querySelectorAll('.btn-open-crate-modal').forEach(btn => {
             btn.addEventListener('click', () => {
                 const crateId = btn.dataset.crate;
-                this.openCrate(crateId);
+                this.showPurchaseModal('crate-open', { crateId });
             });
         });
         
@@ -1761,6 +1922,37 @@ export class UIManager {
                 this.processExchange(exchangeType, cost, currency);
             });
         });
+    }
+    
+    buyCratesDirect(crateId, currency, price, quantity) {
+        const totalCost = price * quantity;
+        const crate = this.getCrateDefinitions().find(c => c.id === crateId);
+        if (!crate) return;
+        
+        // Check if player has enough currency
+        let success = false;
+        if (currency === 'coins') {
+            success = this.spendCoins(totalCost);
+        } else {
+            success = this.spendDiamonds(totalCost);
+        }
+        
+        if (!success) {
+            this.showNotification(`Not enough ${currency}!`, 'error');
+            return;
+        }
+        
+        // Add crates to inventory
+        this.addCrateToInventory(crateId, quantity);
+        
+        // Show success and refresh shop
+        this.showNotification(`Purchased ${quantity}x ${crate.name}!`, 'success');
+        this.populateShop();
+        
+        // Ask if they want to open now
+        setTimeout(() => {
+            this.showPurchaseModal('crate-open', { crateId });
+        }, 500);
     }
     
     buyCrate(crateId, currency, price) {
@@ -2039,24 +2231,24 @@ export class UIManager {
     }
     
     getDuplicateValue(rarity) {
-        const values = { standard: 50, rare: 150, epic: 400, legendary: 1000 };
-        return values[rarity] || 50;
+        const values = { standard: 25, rare: 75, epic: 200, legendary: 500 };
+        return values[rarity] || 25;
     }
     
     getCoinDrop(rarity) {
         const ranges = {
-            standard: [50, 150],
-            rare: [150, 400],
-            epic: [400, 800],
-            legendary: [800, 2000]
+            standard: [25, 75],
+            rare: [75, 200],
+            epic: [200, 400],
+            legendary: [400, 1000]
         };
         const range = ranges[rarity] || ranges.standard;
         return Math.floor(Math.random() * (range[1] - range[0])) + range[0];
     }
     
     getXPDrop(rarity) {
-        const amounts = { standard: 50, rare: 150, epic: 350, legendary: 750 };
-        return amounts[rarity] || 50;
+        const amounts = { standard: 25, rare: 75, epic: 175, legendary: 375 };
+        return amounts[rarity] || 25;
     }
     
     showCrateReward(crateDef, reward, rewardType, rarity, duplicateCoins = 0) {
@@ -2306,33 +2498,7 @@ export class UIManager {
         this.showNotification('Keybindings reset to defaults', 'info');
     }
     
-    // ==================== BROWSER/LOBBY ====================
-    
-    updateRoomList(rooms) {
-        const list = document.getElementById('room-list');
-        if (!list) return;
-        
-        if (rooms.length === 0) {
-            list.innerHTML = '<div class="room-empty">No active arenas. Create one!</div>';
-            return;
-        }
-        
-        list.innerHTML = rooms.map(room => `
-            <div class="room-card" data-room-id="${room.id}">
-                <div class="room-info">
-                    <h3>${this.escapeHtml(room.name)}</h3>
-                    <p>${room.status}</p>
-                </div>
-                <div class="room-players">${room.players}/${room.maxPlayers}</div>
-            </div>
-        `).join('');
-        
-        list.querySelectorAll('.room-card').forEach(card => {
-            card.addEventListener('click', () => {
-                this.app.joinRoom(card.dataset.roomId);
-            });
-        });
-    }
+    // ==================== LOBBY ====================
     
     updateLobby(roomState) {
         const list = document.getElementById('player-list');
@@ -3320,7 +3486,7 @@ export class UIManager {
     }
     
     getCrateDefinitions() {
-        // Loot crates with different rarity tiers and drop rates
+        // Loot crates - Basic uses COINS only, others use DIAMONDS only
         return [
             { 
                 id: 'basic_crate', 
@@ -3328,14 +3494,14 @@ export class UIManager {
                 icon: '📦', 
                 desc: 'Common rewards, chance for rare items', 
                 coinPrice: 500,
-                diamondPrice: null,
+                diamondPrice: null, // Coins only
                 rarity: 'standard',
                 dropRates: {
-                    standard: 0.60,    // 60% standard
-                    rare: 0.30,        // 30% rare
-                    epic: 0.08,        // 8% epic
-                    legendary: 0.02,   // 2% legendary
-                    abilityChance: 0.10 // 10% chance for ability
+                    standard: 0.60,
+                    rare: 0.30,
+                    epic: 0.08,
+                    legendary: 0.02,
+                    abilityChance: 0.10
                 }
             },
             { 
@@ -3343,15 +3509,15 @@ export class UIManager {
                 name: 'Rare Crate', 
                 icon: '🎁', 
                 desc: 'Better odds for rare and epic items', 
-                coinPrice: 1500,
+                coinPrice: null, // Diamonds only
                 diamondPrice: 50,
                 rarity: 'rare',
                 dropRates: {
-                    standard: 0.30,    // 30% standard
-                    rare: 0.45,        // 45% rare
-                    epic: 0.20,        // 20% epic
-                    legendary: 0.05,   // 5% legendary
-                    abilityChance: 0.20 // 20% chance for ability
+                    standard: 0.30,
+                    rare: 0.45,
+                    epic: 0.20,
+                    legendary: 0.05,
+                    abilityChance: 0.20
                 }
             },
             { 
@@ -3359,15 +3525,15 @@ export class UIManager {
                 name: 'Epic Crate', 
                 icon: '💎', 
                 desc: 'High chance for epic items', 
-                coinPrice: null,
+                coinPrice: null, // Diamonds only
                 diamondPrice: 150,
                 rarity: 'epic',
                 dropRates: {
-                    standard: 0.10,    // 10% standard
-                    rare: 0.30,        // 30% rare
-                    epic: 0.45,        // 45% epic
-                    legendary: 0.15,   // 15% legendary
-                    abilityChance: 0.35 // 35% chance for ability
+                    standard: 0.10,
+                    rare: 0.30,
+                    epic: 0.45,
+                    legendary: 0.15,
+                    abilityChance: 0.35
                 }
             },
             { 
@@ -3375,18 +3541,626 @@ export class UIManager {
                 name: 'Legendary Crate', 
                 icon: '👑', 
                 desc: 'Guaranteed rare or better, high legendary chance', 
-                coinPrice: null,
+                coinPrice: null, // Diamonds only
                 diamondPrice: 400,
                 rarity: 'legendary',
                 dropRates: {
-                    standard: 0.00,    // 0% standard
-                    rare: 0.20,        // 20% rare
-                    epic: 0.50,        // 50% epic
-                    legendary: 0.30,   // 30% legendary
-                    abilityChance: 0.50 // 50% chance for ability
+                    standard: 0.00,
+                    rare: 0.20,
+                    epic: 0.50,
+                    legendary: 0.30,
+                    abilityChance: 0.50
                 }
             }
         ];
+    }
+    
+    // Diamond purchase packages (real money)
+    getDiamondPackages() {
+        return [
+            { id: 'diamonds_100', amount: 100, price: 0.99, bonus: 0, label: '100 💎' },
+            { id: 'diamonds_500', amount: 500, price: 4.99, bonus: 50, label: '550 💎', popular: false },
+            { id: 'diamonds_1200', amount: 1200, price: 9.99, bonus: 200, label: '1,400 💎', popular: true },
+            { id: 'diamonds_2500', amount: 2500, price: 19.99, bonus: 500, label: '3,000 💎', popular: false },
+            { id: 'diamonds_6500', amount: 6500, price: 49.99, bonus: 1500, label: '8,000 💎', best: true },
+            { id: 'diamonds_14000', amount: 14000, price: 99.99, bonus: 4000, label: '18,000 💎', best: false }
+        ];
+    }
+    
+    // ==================== PURCHASE MODAL SYSTEM ====================
+    
+    showPurchaseModal(type, data) {
+        this.closePurchaseModal();
+        
+        const modal = document.createElement('div');
+        modal.className = 'purchase-modal';
+        modal.id = 'purchase-modal';
+        
+        let content = '';
+        
+        if (type === 'diamonds') {
+            content = this.buildDiamondPurchaseModal();
+        } else if (type === 'crate') {
+            content = this.buildCratePurchaseModal(data);
+        } else if (type === 'crate-open') {
+            content = this.buildCrateOpenModal(data);
+        }
+        
+        modal.innerHTML = `
+            <div class="purchase-modal-overlay">
+                <div class="purchase-modal-content">
+                    <button class="modal-close-btn" id="close-purchase-modal">✕</button>
+                    ${content}
+                </div>
+            </div>
+        `;
+        
+        document.body.appendChild(modal);
+        setTimeout(() => modal.classList.add('active'), 10);
+        
+        // Close button
+        modal.querySelector('#close-purchase-modal').addEventListener('click', () => this.closePurchaseModal());
+        modal.querySelector('.purchase-modal-overlay').addEventListener('click', (e) => {
+            if (e.target.classList.contains('purchase-modal-overlay')) this.closePurchaseModal();
+        });
+        
+        // Bind specific events
+        if (type === 'diamonds') {
+            this.bindDiamondPurchaseEvents();
+        } else if (type === 'crate') {
+            this.bindCratePurchaseEvents(data);
+        } else if (type === 'crate-open') {
+            this.bindCrateOpenEvents(data);
+        }
+    }
+    
+    closePurchaseModal() {
+        const modal = document.getElementById('purchase-modal');
+        if (modal) {
+            modal.classList.remove('active');
+            setTimeout(() => modal.remove(), 300);
+        }
+    }
+    
+    buildDiamondPurchaseModal() {
+        const packages = this.getDiamondPackages();
+        
+        return `
+            <div class="purchase-header">
+                <span class="purchase-icon">💎</span>
+                <h2>BUY DIAMONDS</h2>
+            </div>
+            <div class="diamond-packages">
+                ${packages.map(pkg => `
+                    <div class="diamond-package ${pkg.popular ? 'popular' : ''} ${pkg.best ? 'best-value' : ''}" data-package="${pkg.id}">
+                        ${pkg.popular ? '<span class="package-badge">POPULAR</span>' : ''}
+                        ${pkg.best ? '<span class="package-badge best">BEST VALUE</span>' : ''}
+                        <div class="package-diamonds">
+                            <span class="diamond-icon">💎</span>
+                            <span class="diamond-amount">${(pkg.amount + pkg.bonus).toLocaleString()}</span>
+                            ${pkg.bonus > 0 ? `<span class="bonus-tag">+${pkg.bonus} BONUS</span>` : ''}
+                        </div>
+                        <button class="btn btn-purchase" data-package="${pkg.id}" data-price="${pkg.price}">
+                            $${pkg.price.toFixed(2)}
+                        </button>
+                    </div>
+                `).join('')}
+            </div>
+            <div class="purchase-status" id="purchase-status"></div>
+        `;
+    }
+    
+    buildCratePurchaseModal(data) {
+        const crate = this.getCrateDefinitions().find(c => c.id === data.crateId);
+        if (!crate) return '';
+        
+        const coins = this.getCoins();
+        const diamonds = this.getDiamonds();
+        const canAffordCoins = crate.coinPrice && coins >= crate.coinPrice;
+        const canAffordDiamonds = crate.diamondPrice && diamonds >= crate.diamondPrice;
+        
+        return `
+            <div class="purchase-header rarity-${crate.rarity}">
+                <span class="purchase-icon">${crate.icon}</span>
+                <h2>PURCHASE ${crate.name.toUpperCase()}</h2>
+            </div>
+            <div class="crate-purchase-preview rarity-${crate.rarity}">
+                <div class="crate-3d-preview">
+                    <span class="big-crate-icon">${crate.icon}</span>
+                </div>
+                <p class="crate-desc">${crate.desc}</p>
+            </div>
+            <div class="quantity-selector">
+                <span class="qty-label">Quantity:</span>
+                <div class="qty-buttons">
+                    <button class="qty-btn ${data.quantity === 1 ? 'active' : ''}" data-qty="1">x1</button>
+                    <button class="qty-btn ${data.quantity === 5 ? 'active' : ''}" data-qty="5">x5</button>
+                    <button class="qty-btn ${data.quantity === 10 ? 'active' : ''}" data-qty="10">x10</button>
+                </div>
+            </div>
+            <div class="purchase-total">
+                <span class="total-label">Total:</span>
+                <span class="total-amount" id="purchase-total">
+                    ${crate.coinPrice ? `<span class="currency-icon">🪙</span> ${(crate.coinPrice * data.quantity).toLocaleString()}` : ''}
+                    ${crate.diamondPrice ? `<span class="currency-icon">💎</span> ${(crate.diamondPrice * data.quantity).toLocaleString()}` : ''}
+                </span>
+            </div>
+            <div class="purchase-actions">
+                ${crate.coinPrice ? `
+                    <button class="btn btn-purchase-confirm coins ${!canAffordCoins ? 'disabled' : ''}" 
+                            data-currency="coins" ${!canAffordCoins ? 'disabled' : ''}>
+                        <span class="currency-icon">🪙</span> BUY WITH COINS
+                    </button>
+                ` : ''}
+                ${crate.diamondPrice ? `
+                    <button class="btn btn-purchase-confirm diamonds ${!canAffordDiamonds ? 'disabled' : ''}" 
+                            data-currency="diamonds" ${!canAffordDiamonds ? 'disabled' : ''}>
+                        <span class="currency-icon">💎</span> BUY WITH DIAMONDS
+                    </button>
+                ` : ''}
+            </div>
+            <div class="purchase-status" id="purchase-status"></div>
+        `;
+    }
+    
+    buildCrateOpenModal(data) {
+        const crate = this.getCrateDefinitions().find(c => c.id === data.crateId);
+        if (!crate) return '';
+        
+        const count = this.getCrateCount(data.crateId);
+        
+        return `
+            <div class="crate-open-container rarity-${crate.rarity}">
+                <div class="crate-open-header">
+                    <span class="crate-icon">${crate.icon}</span>
+                    <h2>${crate.name}</h2>
+                    <span class="crate-owned">You own: ${count}</span>
+                </div>
+                <div class="crate-open-preview" id="crate-preview">
+                    <div class="crate-3d">
+                        <div class="crate-box" id="crate-box">
+                            <div class="crate-lid"></div>
+                            <div class="crate-body">
+                                <span class="crate-emblem">${crate.icon}</span>
+                            </div>
+                        </div>
+                        <div class="crate-glow-effect"></div>
+                    </div>
+                </div>
+                <div class="crate-open-quantity">
+                    <span class="qty-label">Open:</span>
+                    <div class="qty-buttons">
+                        <button class="qty-btn active" data-open-qty="1" ${count < 1 ? 'disabled' : ''}>x1</button>
+                        <button class="qty-btn" data-open-qty="5" ${count < 5 ? 'disabled' : ''}>x5</button>
+                        <button class="qty-btn" data-open-qty="10" ${count < 10 ? 'disabled' : ''}>x10</button>
+                    </div>
+                </div>
+                <button class="btn btn-open-crate-big" id="btn-open-crate-confirm" data-crate="${crate.id}" data-qty="1">
+                    <span class="open-icon">🔓</span>
+                    <span class="open-text">OPEN CRATE</span>
+                </button>
+            </div>
+            <div class="crate-rewards-container" id="crate-rewards" style="display: none;">
+                <h2 class="rewards-title">YOU GOT!</h2>
+                <div class="rewards-grid" id="rewards-grid"></div>
+                <button class="btn btn-claim-all" id="btn-claim-rewards">CLAIM ALL</button>
+            </div>
+        `;
+    }
+    
+    bindDiamondPurchaseEvents() {
+        document.querySelectorAll('.btn-purchase').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const packageId = btn.dataset.package;
+                const price = parseFloat(btn.dataset.price);
+                this.initiateDiamondPurchase(packageId, price);
+            });
+        });
+    }
+    
+    bindCratePurchaseEvents(data) {
+        const modal = document.getElementById('purchase-modal');
+        if (!modal) return;
+        
+        // Quantity buttons
+        modal.querySelectorAll('.qty-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                modal.querySelectorAll('.qty-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                data.quantity = parseInt(btn.dataset.qty);
+                this.updateCratePurchaseTotal(data);
+            });
+        });
+        
+        // Purchase buttons
+        modal.querySelectorAll('.btn-purchase-confirm').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const currency = btn.dataset.currency;
+                this.confirmCratePurchase(data.crateId, data.quantity, currency);
+            });
+        });
+    }
+    
+    bindCrateOpenEvents(data) {
+        const modal = document.getElementById('purchase-modal');
+        if (!modal) return;
+        
+        let selectedQty = 1;
+        
+        // Quantity buttons
+        modal.querySelectorAll('[data-open-qty]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (btn.disabled) return;
+                modal.querySelectorAll('[data-open-qty]').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedQty = parseInt(btn.dataset.openQty);
+                const openBtn = modal.querySelector('#btn-open-crate-confirm');
+                if (openBtn) openBtn.dataset.qty = selectedQty;
+            });
+        });
+        
+        // Open button
+        const openBtn = modal.querySelector('#btn-open-crate-confirm');
+        if (openBtn) {
+            openBtn.addEventListener('click', () => {
+                this.startCrateOpenAnimation(data.crateId, parseInt(openBtn.dataset.qty));
+            });
+        }
+    }
+    
+    updateCratePurchaseTotal(data) {
+        const crate = this.getCrateDefinitions().find(c => c.id === data.crateId);
+        const totalEl = document.getElementById('purchase-total');
+        if (!crate || !totalEl) return;
+        
+        let html = '';
+        if (crate.coinPrice) {
+            html += `<span class="currency-icon">🪙</span> ${(crate.coinPrice * data.quantity).toLocaleString()}`;
+        }
+        if (crate.diamondPrice) {
+            html += `<span class="currency-icon">💎</span> ${(crate.diamondPrice * data.quantity).toLocaleString()}`;
+        }
+        totalEl.innerHTML = html;
+        
+        // Update button states
+        const coins = this.getCoins();
+        const diamonds = this.getDiamonds();
+        
+        const coinsBtn = document.querySelector('.btn-purchase-confirm.coins');
+        const diamondsBtn = document.querySelector('.btn-purchase-confirm.diamonds');
+        
+        if (coinsBtn && crate.coinPrice) {
+            const canAfford = coins >= crate.coinPrice * data.quantity;
+            coinsBtn.classList.toggle('disabled', !canAfford);
+            coinsBtn.disabled = !canAfford;
+        }
+        
+        if (diamondsBtn && crate.diamondPrice) {
+            const canAfford = diamonds >= crate.diamondPrice * data.quantity;
+            diamondsBtn.classList.toggle('disabled', !canAfford);
+            diamondsBtn.disabled = !canAfford;
+        }
+    }
+    
+    // ==================== PAYMENT PROCESSING ====================
+    
+    async initiateDiamondPurchase(packageId, price) {
+        const statusEl = document.getElementById('purchase-status');
+        if (statusEl) {
+            statusEl.innerHTML = `
+                <div class="status-step active">
+                    <span class="step-icon">⏳</span>
+                    <span class="step-text">Initializing payment...</span>
+                </div>
+            `;
+        }
+        
+        try {
+            // Step 1: Create payment intent
+            this.updatePaymentStatus('Creating secure checkout...', 'loading');
+            
+            const pkg = this.getDiamondPackages().find(p => p.id === packageId);
+            if (!pkg) throw new Error('Invalid package');
+            
+            // Simulate API call to create Stripe checkout session
+            // In production, this would call your server
+            const response = await this.createStripeCheckout(pkg);
+            
+            if (response.url) {
+                this.updatePaymentStatus('Redirecting to payment...', 'loading');
+                // Redirect to Stripe Checkout
+                window.location.href = response.url;
+            } else if (response.clientSecret) {
+                // Handle embedded checkout
+                this.updatePaymentStatus('Opening payment form...', 'loading');
+                await this.handleEmbeddedCheckout(response.clientSecret, pkg);
+            } else {
+                // Demo mode - simulate successful purchase
+                this.updatePaymentStatus('Processing payment...', 'loading');
+                await this.simulatePayment(pkg);
+            }
+            
+        } catch (error) {
+            this.updatePaymentStatus(`Error: ${error.message}`, 'error');
+        }
+    }
+    
+    async createStripeCheckout(pkg) {
+        // In production, this would call your server to create a Stripe Checkout Session
+        // For demo, we'll simulate the flow
+        try {
+            const response = await fetch('/api/create-checkout-session', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    packageId: pkg.id,
+                    amount: pkg.price,
+                    diamonds: pkg.amount + pkg.bonus
+                })
+            });
+            
+            if (response.ok) {
+                return await response.json();
+            }
+        } catch (e) {
+            console.log('Server not available, using demo mode');
+        }
+        
+        // Demo mode fallback
+        return { demo: true };
+    }
+    
+    async simulatePayment(pkg) {
+        // Demo mode: simulate payment process
+        await this.delay(1000);
+        this.updatePaymentStatus('Verifying payment...', 'loading');
+        await this.delay(1000);
+        this.updatePaymentStatus('Adding diamonds to account...', 'loading');
+        await this.delay(500);
+        
+        // Add diamonds
+        this.addDiamonds(pkg.amount + pkg.bonus);
+        
+        this.updatePaymentStatus(`✓ ${pkg.amount + pkg.bonus} diamonds added!`, 'success');
+        
+        // Refresh shop after a moment
+        setTimeout(() => {
+            this.closePurchaseModal();
+            this.populateShop();
+            this.showNotification(`Purchased ${pkg.amount + pkg.bonus} diamonds!`, 'success');
+        }, 1500);
+    }
+    
+    updatePaymentStatus(message, state) {
+        const statusEl = document.getElementById('purchase-status');
+        if (!statusEl) return;
+        
+        const icons = {
+            loading: '<div class="spinner-small"></div>',
+            success: '<span class="step-icon success">✓</span>',
+            error: '<span class="step-icon error">✕</span>'
+        };
+        
+        statusEl.innerHTML = `
+            <div class="status-step ${state}">
+                ${icons[state] || '<span class="step-icon">⏳</span>'}
+                <span class="step-text">${message}</span>
+            </div>
+        `;
+    }
+    
+    delay(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+    
+    // ==================== CRATE PURCHASE & OPENING ====================
+    
+    confirmCratePurchase(crateId, quantity, currency) {
+        const crate = this.getCrateDefinitions().find(c => c.id === crateId);
+        if (!crate) return;
+        
+        const price = currency === 'coins' ? crate.coinPrice : crate.diamondPrice;
+        const totalCost = price * quantity;
+        
+        let success = false;
+        if (currency === 'coins') {
+            success = this.spendCoins(totalCost);
+        } else {
+            success = this.spendDiamonds(totalCost);
+        }
+        
+        if (!success) {
+            this.updatePaymentStatus(`Not enough ${currency}!`, 'error');
+            return;
+        }
+        
+        // Add crates to inventory
+        this.addCrateToInventory(crateId, quantity);
+        
+        this.updatePaymentStatus(`✓ Purchased ${quantity}x ${crate.name}!`, 'success');
+        
+        setTimeout(() => {
+            this.closePurchaseModal();
+            // Open the crate opening modal
+            this.showPurchaseModal('crate-open', { crateId, quantity });
+        }, 1000);
+    }
+    
+    async startCrateOpenAnimation(crateId, quantity) {
+        const cratePreview = document.getElementById('crate-preview');
+        const crateBox = document.getElementById('crate-box');
+        const rewardsContainer = document.getElementById('crate-rewards');
+        const rewardsGrid = document.getElementById('rewards-grid');
+        const openBtn = document.getElementById('btn-open-crate-confirm');
+        
+        if (!crateBox || !rewardsContainer || !rewardsGrid) return;
+        
+        // Disable button during animation
+        if (openBtn) openBtn.disabled = true;
+        
+        // Collect all rewards
+        const allRewards = [];
+        
+        for (let i = 0; i < quantity; i++) {
+            const reward = this.openSingleCrate(crateId);
+            if (reward) allRewards.push(reward);
+        }
+        
+        // Start animation
+        crateBox.classList.add('shaking');
+        await this.delay(800);
+        
+        crateBox.classList.remove('shaking');
+        crateBox.classList.add('opening');
+        await this.delay(600);
+        
+        // Hide crate, show rewards
+        if (cratePreview) cratePreview.style.display = 'none';
+        document.querySelector('.crate-open-quantity')?.style.setProperty('display', 'none');
+        if (openBtn) openBtn.style.display = 'none';
+        
+        rewardsContainer.style.display = 'block';
+        
+        // Animate rewards appearing
+        rewardsGrid.innerHTML = allRewards.map((reward, index) => `
+            <div class="reward-card rarity-${reward.rarity}" style="animation-delay: ${index * 0.1}s">
+                <div class="reward-glow"></div>
+                <span class="reward-icon">${reward.icon}</span>
+                <span class="reward-name">${reward.name}</span>
+                <span class="reward-rarity">${this.getRarityInfo(reward.rarity).name}</span>
+                <span class="reward-type">${reward.type}</span>
+                ${reward.duplicate ? '<span class="duplicate-tag">DUPLICATE</span>' : '<span class="new-tag">NEW!</span>'}
+            </div>
+        `).join('');
+        
+        // Skip animation on click
+        const skipHandler = () => {
+            rewardsGrid.querySelectorAll('.reward-card').forEach(card => {
+                card.style.animationDelay = '0s';
+                card.classList.add('shown');
+            });
+        };
+        rewardsContainer.addEventListener('click', skipHandler, { once: true });
+        
+        // Claim button
+        document.getElementById('btn-claim-rewards')?.addEventListener('click', () => {
+            this.closePurchaseModal();
+            this.populateShop();
+        });
+    }
+    
+    openSingleCrate(crateId) {
+        // Check if player has this crate
+        if (!this.removeCrateFromInventory(crateId)) {
+            return null;
+        }
+        
+        const crateDef = this.getCrateDefinitions().find(c => c.id === crateId);
+        if (!crateDef) return null;
+        
+        const dropRates = crateDef.dropRates;
+        
+        // Determine rarity
+        const rarityRoll = Math.random();
+        let rarity;
+        if (rarityRoll < dropRates.standard) {
+            rarity = 'standard';
+        } else if (rarityRoll < dropRates.standard + dropRates.rare) {
+            rarity = 'rare';
+        } else if (rarityRoll < dropRates.standard + dropRates.rare + dropRates.epic) {
+            rarity = 'epic';
+        } else {
+            rarity = 'legendary';
+        }
+        
+        // Determine if ability or item
+        const isAbility = Math.random() < dropRates.abilityChance;
+        
+        let reward = null;
+        
+        if (isAbility) {
+            const abilities = this.getAbilityDefinitions().filter(a => a.rarity === rarity && !a.starter);
+            if (abilities.length > 0) {
+                const ability = abilities[Math.floor(Math.random() * abilities.length)];
+                const owned = this.getOwnedItems().abilities;
+                const duplicate = owned.includes(ability.id);
+                
+                if (!duplicate) {
+                    this.addItemToInventory('abilities', ability.id);
+                }
+                
+                reward = {
+                    ...ability,
+                    type: 'ABILITY',
+                    duplicate,
+                    coins: duplicate ? this.getDuplicateValue(rarity) : 0
+                };
+                
+                if (duplicate) {
+                    this.addCoins(this.getDuplicateValue(rarity));
+                }
+            }
+        }
+        
+        if (!reward) {
+            // Roll for item type
+            const itemRoll = Math.random();
+            
+            if (itemRoll < 0.35) {
+                // Character skin
+                const skins = this.getSkinDefinitions().filter(s => s.rarity === rarity);
+                if (skins.length > 0) {
+                    const skin = skins[Math.floor(Math.random() * skins.length)];
+                    const owned = this.getOwnedItems().skins;
+                    const duplicate = owned.includes(skin.id);
+                    
+                    if (!duplicate) {
+                        this.addItemToInventory('skins', skin.id);
+                    } else {
+                        this.addCoins(this.getDuplicateValue(rarity));
+                    }
+                    
+                    reward = { ...skin, type: 'CHARACTER SKIN', duplicate };
+                }
+            } else if (itemRoll < 0.65) {
+                // Gun skin
+                const gunSkins = this.getGunSkinDefinitions().filter(s => s.rarity === rarity);
+                if (gunSkins.length > 0) {
+                    const skin = gunSkins[Math.floor(Math.random() * gunSkins.length)];
+                    const owned = this.getOwnedItems().gunSkins;
+                    const duplicate = owned.includes(skin.id);
+                    
+                    if (!duplicate) {
+                        this.addItemToInventory('gunSkins', skin.id);
+                    } else {
+                        this.addCoins(this.getDuplicateValue(rarity));
+                    }
+                    
+                    reward = { ...skin, type: 'GUN SKIN', duplicate };
+                }
+            } else if (itemRoll < 0.85) {
+                // Coins
+                const coins = this.getCoinDrop(rarity);
+                this.addCoins(coins);
+                reward = { name: `${coins} Coins`, icon: '🪙', rarity, type: 'CURRENCY', duplicate: false };
+            } else {
+                // XP
+                const xp = this.getXPDrop(rarity);
+                if (this.app.progression) {
+                    this.app.progression.addXP(xp, 'Loot Crate');
+                }
+                reward = { name: `${xp} XP`, icon: '✨', rarity, type: 'BONUS XP', duplicate: false };
+            }
+        }
+        
+        // Fallback to coins
+        if (!reward) {
+            const coins = this.getCoinDrop(rarity);
+            this.addCoins(coins);
+            reward = { name: `${coins} Coins`, icon: '🪙', rarity, type: 'CURRENCY', duplicate: false };
+        }
+        
+        return reward;
     }
     
     // ==================== INVENTORY MANAGEMENT ====================
@@ -3552,3 +4326,4 @@ export class UIManager {
         return div.innerHTML;
     }
 }
+

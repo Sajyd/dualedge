@@ -7,13 +7,12 @@ class AbilitySystem {
         
         // Active abilities
         this.abilities = {
-            slot1: 'doubleJump',
-            slot2: 'dash'
+            slot1: 'dash',
+            slot2: 'shield'
         };
         
         // Cooldowns (in ms)
         this.cooldowns = {
-            doubleJump: 0,
             dash: 0,
             wallClimb: 0,
             wallRide: 0,
@@ -29,7 +28,6 @@ class AbilitySystem {
         
         // Cooldown durations
         this.cooldownDurations = {
-            doubleJump: 500,
             dash: 3000,
             wallClimb: 0,
             wallRide: 0,
@@ -45,7 +43,6 @@ class AbilitySystem {
         
         // Ability states
         this.states = {
-            canDoubleJump: true,
             dash: null,
             grapple: null,
             wallRide: null,
@@ -77,9 +74,6 @@ class AbilitySystem {
         let activated = false;
         
         switch (ability) {
-            case 'doubleJump':
-                activated = this.activateDoubleJump();
-                break;
             case 'dash':
                 activated = this.activateDash();
                 break;
@@ -115,16 +109,6 @@ class AbilitySystem {
     }
     
     // Individual ability implementations
-    activateDoubleJump() {
-        const controller = this.game.playerController;
-        if (!controller.isGrounded && this.states.canDoubleJump) {
-            controller.velocity.y = controller.jumpForce * 0.9;
-            this.states.canDoubleJump = false;
-            return true;
-        }
-        return false;
-    }
-    
     activateDash() {
         const controller = this.game.playerController;
         const dashDistance = 10;
@@ -658,10 +642,6 @@ class AbilitySystem {
     
     isInvisible() {
         return this.states.invisibility?.active || false;
-    }
-    
-    resetDoubleJump() {
-        this.states.canDoubleJump = true;
     }
 }
 

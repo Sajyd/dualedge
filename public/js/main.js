@@ -1,6 +1,6 @@
 // DUALEDGE - Main Entry Point
 // Version: 2.0 - Added progression system
-import { Game } from './Game.js';
+import { Game } from './Game.js?v=2';
 import { UIManager } from './UIManager.js';
 import { NetworkManager } from './NetworkManager.js';
 import { AuthManager } from './AuthManager.js';
@@ -43,6 +43,17 @@ class DualEdge {
             document.getElementById('mobile-controls')?.classList.add('active');
         }
         
+        // Check for editor test mode - skip lobby and load map directly
+        // Uses both URL params and global flag set by inline script
+        const urlParams = new URLSearchParams(window.location.search);
+        const isEditorTest = urlParams.get('editorTest') === 'true' || window.EDITOR_TEST_MODE === true;
+        
+        if (isEditorTest) {
+            console.log('🧪 Editor test mode detected');
+            this.startEditorTestMode();
+            return;
+        }
+        
         // Show menu when ready
         setTimeout(() => {
             this.ui.showScreen('menu');
@@ -52,6 +63,152 @@ class DualEdge {
             // Initialize party system after socket is connected
             this.party.initialize();
         }, 1500);
+    }
+    
+    /**
+     * Start the game directly with a test map from the editor
+     * Skips lobby and matchmaking entirely
+     */
+    async startEditorTestMode() {
+        console.log('🧪 Starting editor test mode...');
+        
+        // Get test map from global variable (set by inline script) or localStorage
+        let testMapData = window.EDITOR_TEST_MAP_DATA;
+        
+        if (!testMapData) {
+            const testMapJson = localStorage.getItem('editorTestMap');
+            if (!testMapJson) {
+                console.error('No test map found');
+                alert('No test map found. Please use the Test button from the map editor.');
+                window.location.href = '/';
+                return;
+            }
+            
+            try {
+                testMapData = JSON.parse(testMapJson);
+            } catch (e) {
+                console.error('Invalid test map data:', e);
+                alert('Invalid test map data.');
+                window.location.href = '/';
+                return;
+            }
+        }
+        
+        // Clear the test map from storage (single use)
+        // localStorage.removeItem('editorTestMap'); // Keep it for refresh during testing
+        
+        console.log('🗺️ Loading test map:', testMapData.name);
+        
+        // Generate a player name if needed
+        if (!this.playerName) {
+            this.playerName = 'MapTester';
+        }
+        
+        // Set up player data
+        this.player = {
+            id: `tester_${Date.now()}`,
+            name: this.playerName,
+            team: 'ffa'
+        };
+        
+        // Determine spawn position from map data
+        let spawnPos = { x: 0, y: 2, z: 0 };
+        
+        // Try to find a spawn point from the map
+        if (testMapData.spawnPoints) {
+            const spawns = testMapData.spawnPoints.random || 
+                           testMapData.spawnPoints.spies || 
+                           testMapData.spawnPoints.mercs || [];
+            if (spawns.length > 0) {
+                const spawn = spawns[Math.floor(Math.random() * spawns.length)];
+                spawnPos = { x: spawn.x, y: spawn.y || 2, z: spawn.z };
+            }
+        }
+        
+        // Show game screen immediately
+        this.ui.showScreen('game');
+        
+        // Create game instance
+        if (!this.game) {
+            const { Game } = await import('./Game.js');
+            this.game = new Game(this, document.getElementById('game-canvas'));
+        }
+        
+        // Player data
+        const playerData = {
+            id: this.player.id,
+            name: this.playerName,
+            team: 'ffa',
+            x: spawnPos.x,
+            y: spawnPos.y,
+            z: spawnPos.z,
+            abilities: ['doubleJump', 'dash'],
+            weapon: 'pistol'
+        };
+        
+        // Start game with default map first, then load the test map
+        // This works around potential method caching issues
+        await this.game.start(playerData, 'warehouse');
+        
+        // Now load the test map data through MapSystem
+        if (this.game.mapSystem && typeof this.game.mapSystem.loadMapFromData === 'function') {
+            await this.game.mapSystem.loadMapFromData(testMapData);
+            console.log('🗺️ Test map loaded through MapSystem');
+        } else {
+            console.warn('MapSystem.loadMapFromData not available, using default map');
+        }
+        
+        // Show crosshair
+        document.getElementById('crosshair')?.classList.add('active');
+        
+        // Update ability HUD
+        this.updateAbilityHUD();
+        
+        // Show test mode indicator
+        this.showTestModeIndicator(testMapData.name);
+        
+        console.log('🎮 Editor test mode started successfully');
+    }
+    
+    /**
+     * Show a visual indicator that we're in test mode
+     */
+    showTestModeIndicator(mapName) {
+        const indicator = document.createElement('div');
+        indicator.id = 'test-mode-indicator';
+        indicator.innerHTML = `
+            <div style="
+                position: fixed;
+                top: 10px;
+                left: 50%;
+                transform: translateX(-50%);
+                background: rgba(255, 170, 0, 0.9);
+                color: #000;
+                padding: 8px 20px;
+                border-radius: 4px;
+                font-family: 'Exo 2', sans-serif;
+                font-weight: 700;
+                font-size: 14px;
+                z-index: 10000;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            ">
+                <span>🧪</span>
+                <span>TEST MODE: ${mapName}</span>
+                <button onclick="window.close()" style="
+                    background: #333;
+                    color: #fff;
+                    border: none;
+                    padding: 4px 10px;
+                    border-radius: 3px;
+                    cursor: pointer;
+                    font-size: 12px;
+                ">EXIT</button>
+            </div>
+        `;
+        document.body.appendChild(indicator);
     }
     
     // ==================== MATCHMAKING ====================
@@ -160,35 +317,6 @@ class DualEdge {
         
         // Use matchmaking system directly
         this.startMatchmaking();
-    }
-    
-    /**
-     * Create a custom game room (not matchmaking)
-     */
-    createRoom(options = {}) {
-        this.ui.showScreen('loading');
-        this.network.createRoom(this.playerName + "'s Arena", {
-            gameMode: options.gameMode || this.selectedGameMode,
-            mapId: options.mapId,
-            maxPlayers: options.maxPlayers || 12
-        });
-    }
-    
-    /**
-     * Browse custom games
-     */
-    browseRooms() {
-        this.ui.showScreen('browser');
-        this.refreshRooms();
-    }
-    
-    refreshRooms() {
-        this.network.getRooms();
-    }
-    
-    joinRoom(roomId) {
-        this.ui.showScreen('loading');
-        this.network.joinRoom(roomId, this.playerName);
     }
     
     leaveRoom() {

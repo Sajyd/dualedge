@@ -1,5 +1,6 @@
 // SPYVMERC - Map System
 // Handles map definitions, spawn points, and arena generation
+// Supports built-in maps and custom maps from the Map Editor
 
 class MapSystem {
     constructor(game) {
@@ -7,11 +8,15 @@ class MapSystem {
         this.THREE = window.THREE;
         this.currentMap = null;
         this.mapObjects = []; // Store map-specific objects for cleanup
+        this.customMaps = new Map(); // Cache for custom maps
+        this.allMapsCache = null; // Cache all maps list
+        this.allMapsData = new Map(); // Cache full map data
     }
 
-    // ==================== MAP DEFINITIONS ====================
+    // ==================== BUILT-IN MAP DEFINITIONS ====================
+    // These are fallback maps if the server is unavailable
     
-    static getMaps() {
+    static getBuiltInMaps() {
         return {
             warehouse: {
                 id: 'warehouse',
@@ -19,7 +24,7 @@ class MapSystem {
                 description: 'Multi-floor industrial complex with catwalks and cover',
                 thumbnail: '🏭',
                 size: 'medium',
-                // Team spawn points for TDM
+                isBuiltIn: true,
                 spawnPoints: {
                     spies: [
                         { x: -8, y: 1, z: 26 },
@@ -34,7 +39,6 @@ class MapSystem {
                         { x: 4, y: 1, z: -28 }
                     ]
                 },
-                // Random spawn points (for FFA or respawns)
                 randomSpawns: [
                     { x: 15, y: 1, z: 15 },
                     { x: -15, y: 1, z: -15 },
@@ -50,12 +54,10 @@ class MapSystem {
                     { x: -35, y: 7, z: 35 },
                     { x: 35, y: 7, z: -35 }
                 ],
-                // Flag points for CTF
                 flagPoints: {
                     spies: { x: 0, y: 1, z: 35 },
                     mercs: { x: 0, y: 1, z: -35 }
                 },
-                // Bomb points (existing)
                 bombs: [
                     { id: 'bomb_A', name: 'BOMB A', position: { x: -30, y: 1, z: -20 } },
                     { id: 'bomb_B', name: 'BOMB B', position: { x: 0, y: 6.5, z: 5 } },
@@ -73,6 +75,7 @@ class MapSystem {
                 description: 'Abandoned military outpost in a scorching desert',
                 thumbnail: '🏜️',
                 size: 'large',
+                isBuiltIn: true,
                 spawnPoints: {
                     spies: [
                         { x: -35, y: 1, z: 35 },
@@ -121,6 +124,7 @@ class MapSystem {
                 description: 'Futuristic urban cityscape with neon lights',
                 thumbnail: '🌃',
                 size: 'medium',
+                isBuiltIn: true,
                 spawnPoints: {
                     spies: [
                         { x: -40, y: 1, z: 0 },
@@ -164,26 +168,100 @@ class MapSystem {
         };
     }
     
-    static getMapList() {
-        const maps = MapSystem.getMaps();
-        return Object.values(maps).map(m => ({
+    // Legacy compatibility
+    static getMaps() {
+        return MapSystem.getBuiltInMaps();
+    }
+    
+    /**
+     * Fetch all available maps (built-in + custom) from server
+     * @returns {Promise<Array>} Array of map info objects
+     */
+    static async fetchAllMaps() {
+        const builtInMaps = Object.values(MapSystem.getBuiltInMaps()).map(m => ({
             id: m.id,
             name: m.name,
             description: m.description,
             thumbnail: m.thumbnail,
-            size: m.size
+            size: m.size,
+            isBuiltIn: true
         }));
+        
+        try {
+            const response = await fetch('/api/maps');
+            if (response.ok) {
+                const customMaps = await response.json();
+                // Mark custom maps and merge
+                const allMaps = [
+                    ...builtInMaps,
+                    ...customMaps.map(m => ({ ...m, isBuiltIn: false }))
+                ];
+                console.log(`🗺️ Loaded ${builtInMaps.length} built-in + ${customMaps.length} custom maps`);
+                return allMaps;
+            }
+        } catch (err) {
+            console.warn('Could not fetch custom maps from server:', err);
+        }
+        
+        return builtInMaps;
     }
     
+    /**
+     * Get list of all maps for UI display
+     */
+    static async getMapList() {
+        return await MapSystem.fetchAllMaps();
+    }
+    
+    /**
+     * Get a specific map by ID (sync - for built-in only)
+     */
     static getMap(mapId) {
-        return MapSystem.getMaps()[mapId] || MapSystem.getMaps().warehouse;
+        return MapSystem.getBuiltInMaps()[mapId] || MapSystem.getBuiltInMaps().warehouse;
     }
     
     // ==================== MAP LOADING ====================
     
-    loadMap(mapId) {
+    async loadMap(mapId) {
         this.clearMap();
         
+        // Check if it's a built-in map
+        const builtInMaps = MapSystem.getBuiltInMaps();
+        if (builtInMaps[mapId]) {
+            return this.loadBuiltInMap(mapId);
+        }
+        
+        // Try to load as custom map from server
+        try {
+            const customMap = await this.loadCustomMap(mapId);
+            if (customMap) {
+                return customMap;
+            }
+        } catch (err) {
+            console.warn(`Custom map ${mapId} not found, falling back to warehouse`);
+        }
+        
+        // Fallback to warehouse
+        return this.loadBuiltInMap('warehouse');
+    }
+    
+    /**
+     * Load a map directly from map data (for editor testing)
+     */
+    async loadMapFromData(mapData) {
+        this.clearMap();
+        
+        // Set as current
+        this.currentMap = mapData;
+        
+        // Build the custom map
+        this.buildCustomMap(mapData);
+        
+        console.log(`🗺️ Loaded map from data: ${mapData.name}`);
+        return mapData;
+    }
+    
+    loadBuiltInMap(mapId) {
         const mapData = MapSystem.getMap(mapId);
         this.currentMap = mapData;
         
@@ -207,8 +285,231 @@ class MapSystem {
                 break;
         }
         
-        console.log(`🗺️ Loaded map: ${mapData.name}`);
+        console.log(`🗺️ Loaded built-in map: ${mapData.name}`);
         return mapData;
+    }
+    
+    async loadCustomMap(mapId) {
+        // Check cache first
+        if (this.customMaps.has(mapId)) {
+            const mapData = this.customMaps.get(mapId);
+            this.currentMap = mapData;
+            this.buildCustomMap(mapData);
+            return mapData;
+        }
+        
+        // Fetch from server
+        const response = await fetch(`/api/maps/${mapId}/data`);
+        if (!response.ok) {
+            throw new Error(`Map ${mapId} not found`);
+        }
+        
+        const mapData = await response.json();
+        
+        // Cache it
+        this.customMaps.set(mapId, mapData);
+        
+        // Set as current and build
+        this.currentMap = mapData;
+        this.buildCustomMap(mapData);
+        
+        console.log(`🗺️ Loaded custom map: ${mapData.name}`);
+        return mapData;
+    }
+    
+    buildCustomMap(mapData) {
+        // Set scene background and fog
+        this.game.scene.background = new this.THREE.Color(mapData.skyColor);
+        if (mapData.fogEnabled && mapData.fogDensity > 0) {
+            this.game.scene.fog = new this.THREE.FogExp2(mapData.fogColor, mapData.fogDensity);
+        }
+        
+        // Get map size
+        const sizes = { small: 50, medium: 100, large: 150 };
+        const mapSize = sizes[mapData.size] || 100;
+        
+        // Create ground
+        const groundGeo = new this.THREE.PlaneGeometry(mapSize, mapSize);
+        const groundMat = new this.THREE.MeshStandardMaterial({
+            color: mapData.groundColor,
+            roughness: 0.85,
+            metalness: 0.05
+        });
+        const ground = new this.THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        this.addMapObject(ground);
+        
+        // Build walls around the map
+        const wallMat = new this.THREE.MeshStandardMaterial({ 
+            color: this.darkenColor(mapData.groundColor, 0.3), 
+            roughness: 0.8 
+        });
+        this.createWalls(wallMat, mapSize / 2, 5);
+        
+        // Build objects from map data
+        if (mapData.objects && mapData.objects.length > 0) {
+            for (const objData of mapData.objects) {
+                this.buildCustomObject(objData);
+            }
+        }
+    }
+    
+    buildCustomObject(objData) {
+        const userData = objData.userData || {};
+        
+        if (userData.type === 'primitive') {
+            const material = new this.THREE.MeshStandardMaterial({
+                color: objData.color || 0x666666,
+                roughness: objData.roughness || 0.7,
+                metalness: objData.metalness || 0
+            });
+            
+            let geometry;
+            switch (userData.shape) {
+                case 'box':
+                    geometry = new this.THREE.BoxGeometry(2, 2, 2);
+                    break;
+                case 'cylinder':
+                    geometry = new this.THREE.CylinderGeometry(1, 1, 2, 32);
+                    break;
+                case 'sphere':
+                    geometry = new this.THREE.SphereGeometry(1, 32, 32);
+                    break;
+                case 'plane':
+                    geometry = new this.THREE.PlaneGeometry(4, 4);
+                    break;
+                case 'wall':
+                    geometry = new this.THREE.BoxGeometry(6, 4, 0.5);
+                    break;
+                case 'pillar':
+                    geometry = new this.THREE.CylinderGeometry(0.5, 0.5, 5, 16);
+                    break;
+                case 'ramp':
+                    geometry = this.createRampGeometry(4, 2, 4);
+                    break;
+                default:
+                    geometry = new this.THREE.BoxGeometry(2, 2, 2);
+            }
+            
+            const mesh = new this.THREE.Mesh(geometry, material);
+            mesh.position.set(objData.position.x, objData.position.y, objData.position.z);
+            mesh.rotation.set(objData.rotation.x, objData.rotation.y, objData.rotation.z);
+            mesh.scale.set(objData.scale.x, objData.scale.y, objData.scale.z);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            
+            this.addMapObject(mesh);
+            
+            // Add collider if specified
+            if (userData.hasCollider !== false) {
+                const box = new this.THREE.Box3().setFromObject(mesh);
+                const size = box.getSize(new this.THREE.Vector3());
+                const center = box.getCenter(new this.THREE.Vector3());
+                
+                if (userData.colliderType === 'ramp') {
+                    this.game.colliders.push({
+                        type: 'ramp',
+                        x: center.x,
+                        z: center.z,
+                        rotation: objData.rotation.y,
+                        length: size.z,
+                        width: size.x,
+                        height: size.y,
+                        dirX: Math.sin(objData.rotation.y),
+                        dirZ: Math.cos(objData.rotation.y)
+                    });
+                } else {
+                    this.game.colliders.push({
+                        type: 'box',
+                        min: { x: box.min.x, y: box.min.y, z: box.min.z },
+                        max: { x: box.max.x, y: box.max.y, z: box.max.z }
+                    });
+                }
+            }
+        }
+    }
+    
+    createRampGeometry(width, height, depth) {
+        const geometry = new this.THREE.BufferGeometry();
+        
+        const vertices = new Float32Array([
+            // Bottom face
+            -width/2, 0, -depth/2,
+            width/2, 0, -depth/2,
+            width/2, 0, depth/2,
+            -width/2, 0, depth/2,
+            
+            // Slanted top
+            -width/2, 0, -depth/2,
+            width/2, 0, -depth/2,
+            width/2, height, depth/2,
+            -width/2, height, depth/2,
+            
+            // Front face
+            -width/2, 0, depth/2,
+            width/2, 0, depth/2,
+            width/2, height, depth/2,
+            -width/2, height, depth/2,
+            
+            // Left side
+            -width/2, 0, -depth/2,
+            -width/2, 0, depth/2,
+            -width/2, height, depth/2,
+            
+            // Right side
+            width/2, 0, depth/2,
+            width/2, 0, -depth/2,
+            width/2, height, depth/2
+        ]);
+        
+        const indices = [
+            0, 1, 2, 0, 2, 3,      // Bottom
+            4, 6, 5, 4, 7, 6,      // Top (slanted)
+            8, 9, 10, 8, 10, 11,   // Front
+            12, 13, 14,            // Left
+            15, 16, 17             // Right
+        ];
+        
+        geometry.setAttribute('position', new this.THREE.BufferAttribute(vertices, 3));
+        geometry.setIndex(indices);
+        geometry.computeVertexNormals();
+        
+        return geometry;
+    }
+    
+    darkenColor(color, amount) {
+        const c = new this.THREE.Color(color);
+        c.multiplyScalar(1 - amount);
+        return c.getHex();
+    }
+    
+    // Fetch list of all available maps (built-in + custom)
+    static async getAllMaps() {
+        const builtInMaps = MapSystem.getMapList();
+        
+        try {
+            const response = await fetch('/api/maps');
+            if (response.ok) {
+                const customMaps = await response.json();
+                
+                // Add custom maps with 'custom' tag
+                const formattedCustom = customMaps.map(m => ({
+                    id: m.id,
+                    name: m.name,
+                    description: m.description || 'Custom map',
+                    thumbnail: m.thumbnail || '🗺️',
+                    size: m.size || 'medium',
+                    isCustom: true
+                }));
+                
+                return [...builtInMaps, ...formattedCustom];
+            }
+        } catch (err) {
+            console.warn('Could not fetch custom maps:', err);
+        }
+        
+        return builtInMaps;
     }
     
     clearMap() {

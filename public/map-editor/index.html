@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DUALEDGE - Map Editor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+    <!-- Password Login Screen -->
+    <div id="login-screen" class="screen active">
+        <div class="login-container">
+            <div class="login-header">
+                <div class="logo">
+                    <span class="logo-dual">DUAL</span><span class="logo-edge">EDGE</span>
+                </div>
+                <h1 class="editor-title">MAP EDITOR</h1>
+                <p class="editor-subtitle">Level Design Tool v1.0</p>
+            </div>
+            <form class="login-form" id="login-form">
+                <div class="input-group">
+                    <label for="password">ACCESS CODE</label>
+                    <input type="password" id="password" placeholder="Enter password" autocomplete="off">
+                </div>
+                <button type="submit" class="btn-login">
+                    <span class="btn-text">ENTER EDITOR</span>
+                    <span class="btn-icon">→</span>
+                </button>
+                <p class="login-error hidden" id="login-error">Invalid access code</p>
+            </form>
+            <div class="login-footer">
+                <span class="hint">Authorized personnel only</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Editor Screen -->
+    <div id="editor-screen" class="screen">
+        <!-- 3D Canvas -->
+        <canvas id="editor-canvas"></canvas>
+        
+        <!-- Top Toolbar -->
+        <div class="toolbar-top">
+            <div class="toolbar-left">
+                <button class="toolbar-btn" id="btn-new" title="New Map (Ctrl+N)">
+                    <span class="icon">📄</span>
+                    <span class="label">New</span>
+                </button>
+                <button class="toolbar-btn" id="btn-load" title="Load Map (Ctrl+O)">
+                    <span class="icon">📂</span>
+                    <span class="label">Load</span>
+                </button>
+                <button class="toolbar-btn" id="btn-save" title="Save Map (Ctrl+S)">
+                    <span class="icon">💾</span>
+                    <span class="label">Save</span>
+                </button>
+                <div class="toolbar-divider"></div>
+                <button class="toolbar-btn" id="btn-undo" title="Undo (Ctrl+Z)">
+                    <span class="icon">↩️</span>
+                </button>
+                <button class="toolbar-btn" id="btn-redo" title="Redo (Ctrl+Y)">
+                    <span class="icon">↪️</span>
+                </button>
+            </div>
+            <div class="toolbar-center">
+                <input type="text" id="map-name" class="map-name-input" placeholder="Untitled Map" maxlength="40">
+            </div>
+            <div class="toolbar-right">
+                <button class="toolbar-btn" id="btn-test" title="Test Map">
+                    <span class="icon">▶️</span>
+                    <span class="label">Test</span>
+                </button>
+                <button class="toolbar-btn" id="btn-export" title="Export Map">
+                    <span class="icon">📤</span>
+                    <span class="label">Export</span>
+                </button>
+                <button class="toolbar-btn active" id="btn-grid" title="Toggle Grid">
+                    <span class="icon">⊞</span>
+                </button>
+                <button class="toolbar-btn" id="btn-snap" title="Toggle Snap to Grid">
+                    <span class="icon">🧲</span>
+                </button>
+            </div>
+        </div>
+        
+        <!-- Transform Tools -->
+        <div class="transform-toolbar">
+            <button class="transform-btn active" id="tool-select" title="Select (V)">
+                <span class="icon">◇</span>
+            </button>
+            <button class="transform-btn" id="tool-translate" title="Move (W)">
+                <span class="icon">✥</span>
+            </button>
+            <button class="transform-btn" id="tool-rotate" title="Rotate (E)">
+                <span class="icon">↻</span>
+            </button>
+            <button class="transform-btn" id="tool-scale" title="Scale (R)">
+                <span class="icon">⤢</span>
+            </button>
+        </div>
+        
+        <!-- Left Panel - Objects Library -->
+        <div class="panel-left">
+            <div class="panel-header">
+                <h3>OBJECTS</h3>
+                <button class="panel-collapse" id="collapse-left">◀</button>
+            </div>
+            
+            <div class="panel-tabs">
+                <button class="panel-tab active" data-tab="primitives">Primitives</button>
+                <button class="panel-tab" data-tab="models">Models</button>
+                <button class="panel-tab" data-tab="spawns">Spawns</button>
+            </div>
+            
+            <!-- Primitives Tab -->
+            <div class="tab-content active" id="tab-primitives">
+                <div class="object-grid">
+                    <button class="object-item" data-type="primitive" data-shape="box">
+                        <div class="object-preview">■</div>
+                        <span>Box</span>
+                    </button>
+                    <button class="object-item" data-type="primitive" data-shape="cylinder">
+                        <div class="object-preview">◯</div>
+                        <span>Cylinder</span>
+                    </button>
+                    <button class="object-item" data-type="primitive" data-shape="sphere">
+                        <div class="object-preview">●</div>
+                        <span>Sphere</span>
+                    </button>
+                    <button class="object-item" data-type="primitive" data-shape="plane">
+                        <div class="object-preview">▭</div>
+                        <span>Plane</span>
+                    </button>
+                    <button class="object-item" data-type="primitive" data-shape="ramp">
+                        <div class="object-preview">◢</div>
+                        <span>Ramp</span>
+                    </button>
+                    <button class="object-item" data-type="primitive" data-shape="wedge">
+                        <div class="object-preview">△</div>
+                        <span>Wedge</span>
+                    </button>
+                    <button class="object-item" data-type="primitive" data-shape="wall">
+                        <div class="object-preview">|</div>
+                        <span>Wall</span>
+                    </button>
+                    <button class="object-item" data-type="primitive" data-shape="pillar">
+                        <div class="object-preview">║</div>
+                        <span>Pillar</span>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Models Tab -->
+            <div class="tab-content" id="tab-models">
+                <div class="object-grid">
+                    <button class="object-item" data-type="model" data-model="base">
+                        <div class="object-preview">🧑</div>
+                        <span>Player</span>
+                    </button>
+                    <!-- More models will be loaded dynamically -->
+                </div>
+                <div class="upload-section">
+                    <p class="upload-hint">Drag & drop .glb files to add custom models</p>
+                    <input type="file" id="model-upload" accept=".glb,.gltf" hidden>
+                    <button class="btn-upload" id="btn-upload-model">Upload Model</button>
+                </div>
+            </div>
+            
+            <!-- Spawns Tab -->
+            <div class="tab-content" id="tab-spawns">
+                <div class="spawn-section">
+                    <h4>Team Spawns</h4>
+                    <div class="object-grid">
+                        <button class="object-item spawn-item" data-type="spawn" data-spawn="spies">
+                            <div class="object-preview spawn-spy">👁</div>
+                            <span>Spy Spawn</span>
+                        </button>
+                        <button class="object-item spawn-item" data-type="spawn" data-spawn="mercs">
+                            <div class="object-preview spawn-merc">⚔</div>
+                            <span>Merc Spawn</span>
+                        </button>
+                        <button class="object-item spawn-item" data-type="spawn" data-spawn="random">
+                            <div class="object-preview spawn-random">✦</div>
+                            <span>Random</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="spawn-section">
+                    <h4>Objectives</h4>
+                    <div class="object-grid">
+                        <button class="object-item spawn-item" data-type="objective" data-objective="flag-spies">
+                            <div class="object-preview flag-spy">🚩</div>
+                            <span>Spy Flag</span>
+                        </button>
+                        <button class="object-item spawn-item" data-type="objective" data-objective="flag-mercs">
+                            <div class="object-preview flag-merc">🏴</div>
+                            <span>Merc Flag</span>
+                        </button>
+                        <button class="object-item spawn-item" data-type="objective" data-objective="koth">
+                            <div class="object-preview koth">👑</div>
+                            <span>KOTH Zone</span>
+                        </button>
+                        <button class="object-item spawn-item" data-type="objective" data-objective="bomb">
+                            <div class="object-preview bomb">💣</div>
+                            <span>Bomb Site</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Right Panel - Properties -->
+        <div class="panel-right">
+            <div class="panel-header">
+                <h3>PROPERTIES</h3>
+                <button class="panel-collapse" id="collapse-right">▶</button>
+            </div>
+            
+            <!-- No Selection -->
+            <div class="properties-empty" id="properties-empty">
+                <p>Select an object to edit its properties</p>
+            </div>
+            
+            <!-- Object Properties -->
+            <div class="properties-content hidden" id="properties-content">
+                <!-- Object Info -->
+                <div class="property-group">
+                    <h4>Object</h4>
+                    <div class="property-row">
+                        <label>Name</label>
+                        <input type="text" id="prop-name" placeholder="Object name">
+                    </div>
+                    <div class="property-row">
+                        <label>Type</label>
+                        <span class="prop-value" id="prop-type">Box</span>
+                    </div>
+                </div>
+                
+                <!-- Transform -->
+                <div class="property-group">
+                    <h4>Transform</h4>
+                    <div class="property-row vector3">
+                        <label>Position</label>
+                        <div class="vector-inputs">
+                            <div class="vector-input">
+                                <span class="axis x">X</span>
+                                <input type="number" id="pos-x" step="0.1" value="0">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis y">Y</span>
+                                <input type="number" id="pos-y" step="0.1" value="0">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis z">Z</span>
+                                <input type="number" id="pos-z" step="0.1" value="0">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="property-row vector3">
+                        <label>Rotation</label>
+                        <div class="vector-inputs">
+                            <div class="vector-input">
+                                <span class="axis x">X</span>
+                                <input type="number" id="rot-x" step="1" value="0">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis y">Y</span>
+                                <input type="number" id="rot-y" step="1" value="0">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis z">Z</span>
+                                <input type="number" id="rot-z" step="1" value="0">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="property-row vector3">
+                        <label>Scale</label>
+                        <div class="vector-inputs">
+                            <div class="vector-input">
+                                <span class="axis x">X</span>
+                                <input type="number" id="scale-x" step="0.1" value="1" min="0.1">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis y">Y</span>
+                                <input type="number" id="scale-y" step="0.1" value="1" min="0.1">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis z">Z</span>
+                                <input type="number" id="scale-z" step="0.1" value="1" min="0.1">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="property-row">
+                        <label></label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="uniform-scale" checked>
+                            Uniform Scale
+                        </label>
+                    </div>
+                </div>
+                
+                <!-- Material -->
+                <div class="property-group" id="material-group">
+                    <h4>Material</h4>
+                    <div class="property-row">
+                        <label>Color</label>
+                        <input type="color" id="prop-color" value="#666666">
+                    </div>
+                    <div class="property-row">
+                        <label>Roughness</label>
+                        <input type="range" id="prop-roughness" min="0" max="1" step="0.05" value="0.7">
+                    </div>
+                    <div class="property-row">
+                        <label>Metalness</label>
+                        <input type="range" id="prop-metalness" min="0" max="1" step="0.05" value="0">
+                    </div>
+                </div>
+                
+                <!-- Collision -->
+                <div class="property-group">
+                    <h4>Collision</h4>
+                    <div class="property-row">
+                        <label></label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="prop-collision" checked>
+                            Has Collider
+                        </label>
+                    </div>
+                    <div class="property-row">
+                        <label></label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="prop-show-collider">
+                            Show Bounding Box
+                        </label>
+                    </div>
+                    <div class="property-row collider-type-row">
+                        <label>Type</label>
+                        <select id="prop-collider-type">
+                            <option value="box">Box</option>
+                            <option value="ramp">Ramp</option>
+                            <option value="sphere">Sphere</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <!-- Object Actions -->
+                <div class="property-group">
+                    <h4>Actions</h4>
+                    <div class="action-buttons">
+                        <button class="btn-action" id="btn-duplicate" title="Duplicate (Ctrl+D)">
+                            <span>⧉</span> Duplicate
+                        </button>
+                        <button class="btn-action btn-danger" id="btn-delete" title="Delete (Del)">
+                            <span>🗑</span> Delete
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Bottom Panel - Map Settings -->
+        <div class="panel-bottom">
+            <div class="map-settings">
+                <div class="setting-group">
+                    <label>Map Size</label>
+                    <select id="map-size">
+                        <option value="small">Small (50x50)</option>
+                        <option value="medium" selected>Medium (100x100)</option>
+                        <option value="large">Large (150x150)</option>
+                    </select>
+                </div>
+                <div class="setting-group">
+                    <label>Sky Color</label>
+                    <input type="color" id="sky-color" value="#87CEEB">
+                </div>
+                <div class="setting-group">
+                    <label>Ground Color</label>
+                    <input type="color" id="ground-color" value="#8b9467">
+                </div>
+                <div class="setting-group">
+                    <label>Fog</label>
+                    <input type="checkbox" id="fog-enabled">
+                    <input type="color" id="fog-color" value="#666666">
+                    <input type="range" id="fog-density" min="0" max="0.05" step="0.001" value="0.01">
+                </div>
+            </div>
+            <div class="viewport-info">
+                <span id="camera-pos">Camera: 0, 0, 0</span>
+                <span id="object-count">Objects: 0</span>
+                <span id="fps-counter">FPS: 60</span>
+            </div>
+        </div>
+        
+        <!-- Object Hierarchy (collapsible) -->
+        <div class="hierarchy-panel collapsed" id="hierarchy-panel">
+            <div class="hierarchy-header">
+                <h4>HIERARCHY</h4>
+                <button class="hierarchy-toggle" id="hierarchy-toggle">▶</button>
+            </div>
+            <div class="hierarchy-content">
+                <ul class="hierarchy-list" id="hierarchy-list">
+                    <!-- Populated dynamically -->
+                </ul>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modals -->
+    <!-- Save Modal -->
+    <div class="modal-overlay hidden" id="save-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Save Map</h3>
+                <button class="modal-close" data-close="save-modal">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="save-preview">
+                    <img id="thumbnail-preview" src="" alt="Map Thumbnail">
+                    <button class="btn-capture" id="btn-capture-thumbnail">📷 Capture New</button>
+                </div>
+                <div class="input-group">
+                    <label>Map Name</label>
+                    <input type="text" id="save-map-name" placeholder="Enter map name">
+                </div>
+                <div class="input-group">
+                    <label>Description</label>
+                    <textarea id="save-description" placeholder="Describe your map..."></textarea>
+                </div>
+                <div class="input-group">
+                    <label>Map ID</label>
+                    <input type="text" id="save-map-id" placeholder="unique_map_id">
+                    <span class="input-hint">Lowercase, no spaces (auto-generated)</span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" data-close="save-modal">Cancel</button>
+                <button class="btn-primary" id="btn-confirm-save">Save Map</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Load Modal -->
+    <div class="modal-overlay hidden" id="load-modal">
+        <div class="modal modal-large">
+            <div class="modal-header">
+                <h3>Load Map</h3>
+                <button class="modal-close" data-close="load-modal">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="map-grid" id="map-list">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" data-close="load-modal">Cancel</button>
+                <input type="file" id="import-map" accept=".json" hidden>
+                <button class="btn-secondary" id="btn-import-map">📥 Import from File</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Export Modal -->
+    <div class="modal-overlay hidden" id="export-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Export Map</h3>
+                <button class="modal-close" data-close="export-modal">✕</button>
+            </div>
+            <div class="modal-body">
+                <p>Export your map as a JSON file for backup or sharing.</p>
+                <div class="form-group">
+                    <label>Map Name</label>
+                    <input type="text" id="export-map-name" placeholder="Map name">
+                </div>
+                <div class="export-options">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="export-thumbnail" checked>
+                        Include thumbnail in file
+                    </label>
+                    <label class="checkbox-label highlight">
+                        <input type="checkbox" id="export-add-rotation" checked>
+                        <span class="checkbox-text">
+                            <strong>Add to game rotation</strong>
+                            <small>Map will be playable in online matches</small>
+                        </span>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" data-close="export-modal">Cancel</button>
+                <button class="btn-primary" id="btn-confirm-export">Export & Download</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Context Menu -->
+    <div class="context-menu hidden" id="context-menu">
+        <button class="context-item" data-action="duplicate">⧉ Duplicate</button>
+        <button class="context-item" data-action="copy">📋 Copy</button>
+        <button class="context-item" data-action="paste">📄 Paste</button>
+        <div class="context-divider"></div>
+        <button class="context-item" data-action="group">📁 Group</button>
+        <button class="context-item" data-action="ungroup">📂 Ungroup</button>
+        <div class="context-divider"></div>
+        <button class="context-item danger" data-action="delete">🗑 Delete</button>
+    </div>
+    
+    <!-- Toast Notifications -->
+    <div class="toast-container" id="toast-container"></div>
+    
+    <!-- Scripts -->
+    <script src="https://unpkg.com/three@0.159.0/build/three.min.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.159.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.159.0/examples/jsm/"
+        }
+    }
+    </script>
+    <script type="module" src="editor.js"></script>
+</body>
+</html>
+

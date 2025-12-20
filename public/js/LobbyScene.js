@@ -2,6 +2,7 @@
 // Beautiful 3D character display with atmospheric effects
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { SkeletonIdleAnimation } from './SkeletonIdleAnimation.js';
 
 export class LobbyScene {
     constructor(canvas) {
@@ -20,6 +21,7 @@ export class LobbyScene {
         this.idleAction = null;
         this.gltfLoader = null;
         this.modelLoaded = false;
+        this.skeletonIdleAnimation = null;
         
         // Environment
         this.platform = null;
@@ -46,6 +48,7 @@ export class LobbyScene {
         
         this.gltfLoader = new GLTFLoader();
         this.clock = new this.THREE.Clock();
+        this.skeletonIdleAnimation = new SkeletonIdleAnimation(this.THREE);
         
         this.setupRenderer();
         this.setupScene();
@@ -424,21 +427,37 @@ export class LobbyScene {
             
             this.scene.add(this.character);
             
-            // Set up animation mixer
-            if (gltf.animations && gltf.animations.length > 0) {
-                this.mixer = new this.THREE.AnimationMixer(this.character);
-                
-                // Find idle animation or use first animation
-                let idleClip = gltf.animations.find(clip => 
-                    clip.name.toLowerCase().includes('idle') || 
-                    clip.name.toLowerCase().includes('stand')
-                ) || gltf.animations[0];
-                
-                if (idleClip) {
-                    this.idleAction = this.mixer.clipAction(idleClip);
-                    this.idleAction.setLoop(this.THREE.LoopRepeat);
-                    this.idleAction.play();
-                    console.log(`🎬 Playing animation: ${idleClip.name}`);
+            // Set up animation mixer with custom skeleton-based idle animation
+            this.mixer = new this.THREE.AnimationMixer(this.character);
+            
+            // Debug: Log bone names to help with animation targeting
+            console.log('🦴 Debugging skeleton bones...');
+            this.skeletonIdleAnimation.debugBoneNames(this.character);
+            
+            // Create and apply custom keyframe-based idle animation (hands-together pose)
+            this.idleAction = this.skeletonIdleAnimation.applyIdleAnimation(
+                this.character, 
+                this.mixer, 
+                {
+                    duration: 4.0,             // Full breathing cycle
+                    breathingIntensity: 0.015, // Subtle breathing
+                }
+            );
+            
+            if (!this.idleAction) {
+                // Fallback: Try to use animation from GLTF if custom fails
+                if (gltf.animations && gltf.animations.length > 0) {
+                    let idleClip = gltf.animations.find(clip => 
+                        clip.name.toLowerCase().includes('idle') || 
+                        clip.name.toLowerCase().includes('stand')
+                    ) || gltf.animations[0];
+                    
+                    if (idleClip) {
+                        this.idleAction = this.mixer.clipAction(idleClip);
+                        this.idleAction.setLoop(this.THREE.LoopRepeat);
+                        this.idleAction.play();
+                        console.log(`🎬 Fallback: Playing GLTF animation: ${idleClip.name}`);
+                    }
                 }
             }
             

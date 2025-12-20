@@ -20,8 +20,8 @@ export class ProgressionSystem {
             equippedAbilities: ['doubleJump', 'dash'],
             equippedWeapon: 'pistol',
             challenges: {
-                kills: { current: 0, target: 5, xpReward: 100, completed: false },
-                wins: { current: 0, target: 1, xpReward: 250, completed: false }
+                kills: { current: 0, target: 5, xpReward: 50, completed: false },
+                wins: { current: 0, target: 1, xpReward: 100, completed: false }
             },
             dailyChallengesReset: null
         };
@@ -46,28 +46,28 @@ export class ProgressionSystem {
                 name: 'Get 5 Eliminations', 
                 icon: '🎯', 
                 target: 5, 
-                xpReward: 100,
+                xpReward: 50,
                 resetDaily: true
             },
             wins: { 
                 name: 'Win a Match', 
                 icon: '💀', 
                 target: 1, 
-                xpReward: 250,
+                xpReward: 100,
                 resetDaily: true
             },
             headshots: {
                 name: 'Get 3 Headshots',
                 icon: '🎪',
                 target: 3,
-                xpReward: 150,
+                xpReward: 75,
                 resetDaily: true
             },
             matches: {
                 name: 'Play 3 Matches',
                 icon: '⚔️',
                 target: 3,
-                xpReward: 75,
+                xpReward: 25,
                 resetDaily: true
             }
         };
@@ -282,7 +282,7 @@ export class ProgressionSystem {
         }
         
         // Award bonus coins (smaller amount since crates are the main reward)
-        const coinBonus = newLevel * 25;
+        const coinBonus = newLevel * 10;
         if (this.app.ui) {
             this.app.ui.addCoins(coinBonus);
         }
@@ -398,7 +398,7 @@ export class ProgressionSystem {
         if (!this.data) return;
         this.data.totalKills++;
         this.updateChallenge('kills');
-        this.addXP(25, 'Kill');
+        this.addXP(10, 'Kill');
         this.save();
     }
     
@@ -412,7 +412,7 @@ export class ProgressionSystem {
         if (!this.data) return;
         this.data.totalWins++;
         this.updateChallenge('wins');
-        this.addXP(100, 'Win');
+        this.addXP(50, 'Win');
         this.save();
     }
     
@@ -420,14 +420,14 @@ export class ProgressionSystem {
         if (!this.data) return;
         this.data.totalMatches++;
         this.updateChallenge('matches');
-        this.addXP(10, 'Match Completed');
+        this.addXP(5, 'Match Completed');
         this.save();
     }
     
     recordHeadshot() {
         if (!this.data) return;
         this.updateChallenge('headshots');
-        this.addXP(10, 'Headshot Bonus');
+        this.addXP(5, 'Headshot Bonus');
     }
     
     // ==================== UI UPDATES ====================

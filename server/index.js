@@ -9,7 +9,7 @@ const PartyManager = require('./PartyManager');
 
 // Database and routes
 const { initDatabase } = require('./database/init');
-const { authRoutes, leaderboardRoutes } = require('./routes');
+const { authRoutes, leaderboardRoutes, paymentRoutes, mapsRoutes } = require('./routes');
 const db = require('./database/config');
 
 // Environment configuration
@@ -75,11 +75,21 @@ app.get('/api/stats', (req, res) => {
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
+app.use('/api', paymentRoutes);
+app.use('/api/maps', mapsRoutes);
 
-// Serve static files
+// Serve static files - disable caching for JS files to ensure latest code is served
 app.use(express.static(path.join(__dirname, '../public'), {
-    maxAge: NODE_ENV === 'production' ? '1d' : 0,
-    etag: true
+    maxAge: 0, // Disable caching for development
+    etag: false,
+    setHeaders: (res, path) => {
+        // Disable caching for JavaScript files
+        if (path.endsWith('.js')) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+        }
+    }
 }));
 
 // Game rooms storage
@@ -1027,6 +1037,8 @@ async function startServer() {
         console.log(`║  💚 Health: /health${' '.repeat(31)}║`);
         console.log(`║  🔑 Auth API: /api/auth${' '.repeat(27)}║`);
         console.log(`║  🏆 Leaderboard: /api/leaderboard${' '.repeat(17)}║`);
+        console.log(`║  🗺️  Maps API: /api/maps${' '.repeat(27)}║`);
+        console.log(`║  🛠️  Map Editor: /map-editor/${' '.repeat(21)}║`);
         console.log('╚════════════════════════════════════════════════════╝');
         console.log('');
     });

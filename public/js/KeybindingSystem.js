@@ -18,6 +18,7 @@ class KeybindingSystem {
             moveRight: 'KeyD',
             sprint: 'ShiftLeft',
             crouch: 'KeyC',
+            cover: 'KeyV',
             
             // Actions
             jump: 'Space',
@@ -45,7 +46,6 @@ class KeybindingSystem {
         // Each ability is mapped to an action type
         this.abilityActions = {
             // Jump-based abilities - triggered by jump action when in air
-            doubleJump: 'jump',
             highJump: 'jump',
             
             // Action-based abilities - triggered by action1 or action2
@@ -247,6 +247,7 @@ class KeybindingSystem {
             { name: 'Move Right', action: 'moveRight', key: this.bindings.moveRight, category: 'movement' },
             { name: 'Sprint', action: 'sprint', key: this.bindings.sprint, category: 'movement' },
             { name: 'Crouch', action: 'crouch', key: this.bindings.crouch, category: 'movement' },
+            { name: 'Cover', action: 'cover', key: this.bindings.cover, category: 'movement' },
             { name: 'Reload', action: 'reload', key: this.bindings.reload, category: 'combat' },
             { name: 'Aim', action: 'aim', key: this.bindings.aim, category: 'combat' },
             { name: 'Switch Weapon', action: 'switchWeapon', key: this.bindings.switchWeapon, category: 'combat' },

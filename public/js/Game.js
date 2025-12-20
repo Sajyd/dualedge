@@ -3,6 +3,7 @@
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { SkeletonIdleAnimation } from './SkeletonIdleAnimation.js';
 
 export class Game {
     constructor(app, canvas) {
@@ -58,15 +59,20 @@ export class Game {
         this.currentHeight = this.standingHeight;
         
         // Abilities
-        this.abilities = { slot1: 'doubleJump', slot2: 'dash' };
+        this.abilities = { slot1: 'dash', slot2: 'shield' };
         this.abilityCooldowns = {};
         this.abilityStates = {
-            canDoubleJump: true,
             dash: null,
             grapple: null,
             shield: null,
             invisibility: null
         };
+        
+        // Cover system state
+        this.isInCover = false;
+        this.coverInfo = null; // { collider, side, normal, isEdge, edgeSide }
+        this.isPeeking = false;
+        this.peekDirection = null; // 'left', 'right', or 'above'
         
         // FOV effect state (for dash speed effect)
         this.fovState = {
@@ -78,7 +84,7 @@ export class Game {
         
         // Shop & Inventory
         this.inventory = {
-            abilities: ['doubleJump', 'dash'],
+            abilities: ['dash', 'shield'],
             weapons: ['pistol', 'knife'], // Pistol is primary, knife is secondary (always available)
             skins: { player: 'default', weapons: {} },
             credits: 1000
@@ -111,6 +117,7 @@ export class Game {
         this.currentAnimation = null; // Current playing animation
         this.modelLoaded = false;
         this.runAnimationLoaded = false; // Track if run animation is loaded
+        this.skeletonIdleAnimation = null; // Custom skeleton-based idle animation creator
         
         this.init();
     }
@@ -123,6 +130,9 @@ export class Game {
         
         // Initialize GLTF loader
         this.gltfLoader = new GLTFLoader();
+        
+        // Initialize skeleton idle animation creator
+        this.skeletonIdleAnimation = new SkeletonIdleAnimation(this.THREE);
         
         // Initialize modular systems
         this.initSystems();
@@ -191,10 +201,6 @@ export class Game {
                         this.playerAnimations.walk = clip;
                         console.log(`  → "${clip.name}" mapped as WALK animation`);
                     }
-                    if (name.includes('idle') || name.includes('stand')) {
-                        this.playerAnimations.idle = clip;
-                        console.log(`  → "${clip.name}" mapped as IDLE animation`);
-                    }
                 });
                 
                 // If no walk animation found, use the first one
@@ -202,6 +208,26 @@ export class Game {
                     this.playerAnimations.walk = baseGltf.animations[0];
                     console.log(`  → Using first animation "${baseGltf.animations[0].name}" as WALK animation`);
                 }
+            }
+            
+            // Debug: Log bone names for the skeleton
+            console.log('🦴 Debugging skeleton bones...');
+            this.skeletonIdleAnimation.debugBoneNames(this.playerModel);
+            
+            // Create custom skeleton-based idle animation (hands-together pose)
+            const customIdleClip = this.skeletonIdleAnimation.createIdleClip(
+                this.playerModel,
+                {
+                    duration: 4.0,             // Full breathing cycle
+                    breathingIntensity: 0.015, // Subtle breathing
+                }
+            );
+            
+            if (customIdleClip) {
+                this.playerAnimations.idle = customIdleClip;
+                console.log('✅ Custom skeleton idle animation created');
+            } else {
+                console.warn('⚠️ Could not create custom idle animation, will use fallback');
             }
             
             this.modelLoaded = true;
@@ -390,14 +416,28 @@ export class Game {
         
         const kb = this.keybindingSystem;
         
-        // Crouch toggle
+        // Crouch toggle - also exits cover if standing up while in cover
         if (kb && kb.isAction(e.code, 'crouch')) {
+            if (this.isInCover && this.isCrouching) {
+                // Standing up while in cover = exit cover
+                this.exitCover();
+            }
             this.isCrouching = !this.isCrouching;
         } else if (e.code === 'KeyC' || e.code === 'ControlLeft') {
+            if (this.isInCover && this.isCrouching) {
+                this.exitCover();
+            }
             this.isCrouching = !this.isCrouching;
         }
         
-        // Jump - jump-type abilities (doubleJump, highJump) are handled directly in jump()
+        // Cover toggle
+        if (kb && kb.isAction(e.code, 'cover')) {
+            this.toggleCover();
+        } else if (!kb && e.code === 'KeyV') {
+            this.toggleCover();
+        }
+        
+        // Jump - also exits cover
         // NOT through useAbility to avoid triggering on first jump
         if (kb && kb.isAction(e.code, 'jump')) {
             this.jump();
@@ -551,8 +591,8 @@ export class Game {
         // Set abilities from playerData
         if (playerData.abilities && playerData.abilities.length >= 2) {
             this.abilities = {
-                slot1: playerData.abilities[0] || 'doubleJump',
-                slot2: playerData.abilities[1] || 'dash'
+                slot1: playerData.abilities[0] || 'dash',
+                slot2: playerData.abilities[1] || 'shield'
             };
             console.log(`✨ Starting with abilities: ${this.abilities.slot1}, ${this.abilities.slot2}`);
         }
@@ -610,6 +650,83 @@ export class Game {
             console.log('Press X to switch weapons');
             console.log('Press H to toggle hitbox debug');
         }
+    }
+    
+    /**
+     * Start the game with map data directly (for editor testing)
+     * @param {Object} playerData - Player configuration
+     * @param {Object} mapData - Full map data object from the editor
+     * @param {string} gameMode - Game mode to use
+     */
+    async startWithMapData(playerData, mapData, gameMode = 'ffa') {
+        console.log('🧪 Starting game with direct map data:', mapData.name);
+        
+        this.player = {
+            id: playerData.id,
+            name: playerData.name,
+            team: playerData.team || 'ffa',
+            x: playerData.x || 0,
+            y: playerData.y || 2,
+            z: playerData.z || 0,
+            rotation: 0,
+            health: 100,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            captures: 0,
+            hillTime: 0
+        };
+        
+        // Store map info
+        this.currentMapId = mapData.id || 'test_map';
+        
+        // Set abilities from playerData
+        if (playerData.abilities && playerData.abilities.length >= 2) {
+            this.abilities = {
+                slot1: playerData.abilities[0] || 'dash',
+                slot2: playerData.abilities[1] || 'shield'
+            };
+        }
+        
+        // Load map directly from data using MapSystem
+        if (this.mapSystem) {
+            await this.mapSystem.loadMapFromData(mapData);
+        } else {
+            console.warn('MapSystem not available, using default arena');
+            this.createArena('warehouse');
+        }
+        
+        // Wait for model to load if not already loaded
+        if (!this.modelLoaded) {
+            console.log('⏳ Waiting for player model to load...');
+            await this.waitForModelLoad();
+        }
+        
+        this.createPlayerMesh();
+        
+        // Initialize weapon system with selected weapon
+        if (this.weaponSystem) {
+            const primaryWeapon = playerData.weapon || 'pistol';
+            this.weaponSystem.weaponSlots = [primaryWeapon, 'knife'];
+            this.weaponSystem.currentSlot = 0;
+            this.weaponSystem.currentWeapon = primaryWeapon;
+            this.weaponSystem.createWeaponModel(this.scene, this.playerMesh);
+        }
+        
+        this.createCrosshair();
+        
+        this.isRunning = true;
+        this.gameLoop();
+        
+        // Update UI
+        this.updateAmmoUI();
+        this.updateWeaponSlotsUI();
+        
+        if (this.app.ui) {
+            this.app.ui.updateHudAbilityKeys(this.abilities.slot1, this.abilities.slot2);
+        }
+        
+        console.log('🎮 Game started with test map!');
     }
     
     /**
@@ -986,14 +1103,22 @@ export class Game {
                     console.warn('⚠️ No run animation found, will use walk for running');
                 }
                 
-                // Setup idle animation if available
-                const idleClip = this.playerAnimations.idle;
-                if (idleClip) {
-                    this.idleAction = this.animationMixer.clipAction(idleClip);
+                // Setup idle animation - create fresh for this cloned model
+                // (the cached clip references original model's bones, so we need to create fresh)
+                const freshIdleClip = this.skeletonIdleAnimation.createIdleClip(
+                    model,
+                    {
+                        duration: 4.0,
+                        breathingIntensity: 0.015,
+                    }
+                );
+                
+                if (freshIdleClip) {
+                    this.idleAction = this.animationMixer.clipAction(freshIdleClip);
                     this.idleAction.setLoop(this.THREE.LoopRepeat);
                     this.idleAction.setEffectiveWeight(1).play();
                     this.currentAnimation = 'idle';
-                    console.log('🧍 Idle animation ready:', idleClip.name);
+                    console.log('🧍 Idle animation ready (fresh clip for cloned model):', freshIdleClip.name);
                 } else if (this.runAction) {
                     // No idle - use run animation at very slow speed for idle pose
                     this.runAction.setEffectiveWeight(1).setEffectiveTimeScale(0.05).play();
@@ -1104,6 +1229,7 @@ export class Game {
     
     /**
      * Set the player's animation based on movement state
+     * Uses smooth crossfading for natural transitions between animations
      * @param {string} state - 'idle', 'walk', or 'run'
      */
     setPlayerAnimation(state) {
@@ -1113,62 +1239,140 @@ export class Game {
         if (this.currentAnimation === state) return;
         
         console.log(`🎬 Animation change: ${this.currentAnimation} → ${state}`);
-        console.log(`  runAction exists: ${!!this.runAction}, walkAction exists: ${!!this.walkAction}, idleAction exists: ${!!this.idleAction}`);
         
-        const fadeTime = 0.15;
+        // Transition durations - longer for smoother blends
+        const transitionDurations = {
+            'idle_to_walk': 0.3,
+            'idle_to_run': 0.35,
+            'walk_to_idle': 0.4,
+            'walk_to_run': 0.2,
+            'run_to_idle': 0.5,  // Longer for natural deceleration feel
+            'run_to_walk': 0.25,
+            'default': 0.3
+        };
         
-        // Stop all current animations properly
-        if (this.idleAction) {
-            this.idleAction.fadeOut(fadeTime);
+        // Get appropriate transition duration
+        const transitionKey = `${this.currentAnimation || 'idle'}_to_${state}`;
+        const fadeTime = transitionDurations[transitionKey] || transitionDurations.default;
+        
+        // Get the current playing action
+        let currentAction = null;
+        if (this.currentAnimation === 'idle' && this.idleAction) {
+            currentAction = this.idleAction;
+        } else if (this.currentAnimation === 'walk' && (this.runAction || this.walkAction)) {
+            currentAction = this.runAction || this.walkAction;
+        } else if (this.currentAnimation === 'run' && this.runAction) {
+            currentAction = this.runAction;
         }
-        if (this.walkAction) {
-            this.walkAction.fadeOut(fadeTime);
-        }
-        if (this.runAction) {
-            this.runAction.fadeOut(fadeTime);
+        
+        // Use run animation for movement states
+        const movementAction = this.runAction || this.walkAction;
+        
+        // Determine target action
+        let targetAction = null;
+        let targetTimeScale = 1.0;
+        
+        switch (state) {
+            case 'run':
+                targetAction = movementAction;
+                targetTimeScale = 1.0;
+                break;
+            case 'walk':
+                targetAction = movementAction;
+                targetTimeScale = 0.6;
+                break;
+            case 'idle':
+            default:
+                targetAction = this.idleAction || movementAction;
+                targetTimeScale = this.idleAction ? 1.0 : 0.05;
+                break;
         }
         
-        // Use run animation for all states (walk animation is only 1 frame/pose)
-        // Just vary the playback speed: run=1.0, walk=0.6, idle=0.0
-        const animAction = this.runAction || this.walkAction;
-        
-        if (!animAction) {
+        if (!targetAction) {
             console.warn('No animation action available');
             return;
         }
         
-        switch (state) {
-            case 'run':
-                console.log('  → Playing RUN animation (speed: 1.0)');
-                animAction.reset().setEffectiveWeight(1).setEffectiveTimeScale(1.0).fadeIn(fadeTime).play();
-                this.currentAnimation = 'run';
-                break;
-                
-            case 'walk':
-                console.log('  → Playing WALK animation (using run at speed: 0.6)');
-                animAction.reset().setEffectiveWeight(1).setEffectiveTimeScale(0.6).fadeIn(fadeTime).play();
-                this.currentAnimation = 'walk';
-                break;
-                
-            case 'idle':
-            default:
-                if (this.idleAction) {
-                    this.idleAction.reset().setEffectiveWeight(1).fadeIn(fadeTime).play();
-                    this.currentAnimation = 'idle';
-                } else {
-                    // No idle animation - use run animation at very slow speed
-                    console.log('  → No idle, using run animation at speed: 0.05');
-                    animAction.reset().setEffectiveWeight(1).setEffectiveTimeScale(0.05).fadeIn(fadeTime).play();
-                    this.currentAnimation = 'idle';
-                }
-                break;
+        // Perform smooth crossfade transition
+        if (currentAction && currentAction !== targetAction) {
+            // Use crossFadeTo for smooth blending between different clips
+            targetAction.reset();
+            targetAction.setEffectiveTimeScale(targetTimeScale);
+            targetAction.setEffectiveWeight(1);
+            targetAction.play();
+            currentAction.crossFadeTo(targetAction, fadeTime, true);
+        } else if (currentAction === targetAction) {
+            // Same animation clip but different speed (walk <-> run)
+            // Smoothly interpolate the time scale
+            this.smoothTimeScaleTransition(targetAction, targetTimeScale, fadeTime);
+        } else {
+            // No current action, just start the target
+            targetAction.reset();
+            targetAction.setEffectiveTimeScale(targetTimeScale);
+            targetAction.setEffectiveWeight(1);
+            targetAction.fadeIn(fadeTime);
+            targetAction.play();
         }
+        
+        this.currentAnimation = state;
+        console.log(`  → Transitioned to ${state} (fade: ${fadeTime}s, timeScale: ${targetTimeScale})`);
+    }
+    
+    /**
+     * Smoothly transition animation time scale (for walk <-> run transitions)
+     * @param {AnimationAction} action - The animation action
+     * @param {number} targetScale - Target time scale
+     * @param {number} duration - Transition duration in seconds
+     */
+    smoothTimeScaleTransition(action, targetScale, duration) {
+        const startScale = action.getEffectiveTimeScale();
+        const startTime = performance.now();
+        
+        const updateScale = () => {
+            const elapsed = (performance.now() - startTime) / 1000;
+            const progress = Math.min(elapsed / duration, 1);
+            
+            // Use easeInOutCubic for smooth acceleration/deceleration
+            const eased = progress < 0.5
+                ? 4 * progress * progress * progress
+                : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+            
+            const currentScale = startScale + (targetScale - startScale) * eased;
+            action.setEffectiveTimeScale(currentScale);
+            
+            if (progress < 1) {
+                requestAnimationFrame(updateScale);
+            }
+        };
+        
+        updateScale();
     }
     
     // ==================== MOVEMENT ====================
     
     updateMovement(delta) {
         if (!this.player || this.isDead) return;
+        
+        // Update cover state
+        if (this.isInCover && this.playerController) {
+            // Sync cover info to controller
+            this.playerController.coverInfo = this.coverInfo;
+            this.playerController.isInCover = true;
+            
+            this.playerController.updateCover(this.player, this.isAiming);
+            
+            // Sync updated cover info back (edge detection may have changed)
+            this.coverInfo = this.playerController.coverInfo;
+            
+            // Sync peek state from controller
+            if (this.playerController.isPeeking) {
+                this.isPeeking = true;
+                this.peekDirection = this.playerController.peekDirection;
+            } else {
+                this.isPeeking = false;
+                this.peekDirection = null;
+            }
+        }
         
         let inputForward = 0;
         let inputRight = 0;
@@ -1193,13 +1397,30 @@ export class Game {
             inputRight /= length;
         }
         
-        const forwardX = -Math.sin(this.cameraRotation.y);
-        const forwardZ = -Math.cos(this.cameraRotation.y);
-        const rightX = Math.cos(this.cameraRotation.y);
-        const rightZ = -Math.sin(this.cameraRotation.y);
+        let worldMoveX, worldMoveZ;
         
-        const worldMoveX = inputForward * forwardX + inputRight * rightX;
-        const worldMoveZ = inputForward * forwardZ + inputRight * rightZ;
+        // Handle cover movement restrictions
+        if (this.isInCover && this.coverInfo && this.playerController) {
+            const coverMovement = this.playerController.getCoverMovement(inputForward, inputRight, this.cameraRotation);
+            if (coverMovement.restricted) {
+                worldMoveX = coverMovement.worldMoveX;
+                worldMoveZ = coverMovement.worldMoveZ;
+            } else {
+                const forwardX = -Math.sin(this.cameraRotation.y);
+                const forwardZ = -Math.cos(this.cameraRotation.y);
+                const rightX = Math.cos(this.cameraRotation.y);
+                const rightZ = -Math.sin(this.cameraRotation.y);
+                worldMoveX = inputForward * forwardX + inputRight * rightX;
+                worldMoveZ = inputForward * forwardZ + inputRight * rightZ;
+            }
+        } else {
+            const forwardX = -Math.sin(this.cameraRotation.y);
+            const forwardZ = -Math.cos(this.cameraRotation.y);
+            const rightX = Math.cos(this.cameraRotation.y);
+            const rightZ = -Math.sin(this.cameraRotation.y);
+            worldMoveX = inputForward * forwardX + inputRight * rightX;
+            worldMoveZ = inputForward * forwardZ + inputRight * rightZ;
+        }
         
         // Determine movement state for animation
         const isMoving = Math.abs(worldMoveX) > 0.01 || Math.abs(worldMoveZ) > 0.01;
@@ -1236,6 +1457,15 @@ export class Game {
         this.player.x += this.velocity.x * delta;
         this.player.z += this.velocity.z * delta;
         
+        // Apply cover movement constraints
+        if (this.isInCover && this.coverInfo) {
+            if (this.coverInfo.moveAxis === 'x') {
+                this.player.x = Math.max(this.coverInfo.minMove, Math.min(this.coverInfo.maxMove, this.player.x));
+            } else {
+                this.player.z = Math.max(this.coverInfo.minMove, Math.min(this.coverInfo.maxMove, this.player.z));
+            }
+        }
+        
         // Skip step-up and collision checks during dash to allow free vertical movement
         if (!this.abilityStates.dash?.active) {
             // Get ground height at new horizontal position (before collision check)
@@ -1251,11 +1481,7 @@ export class Game {
                 // Step up to the new ground level
                 this.player.y = groundHeightAtNewPos + this.currentHeight / 2;
                 this.velocity.y = 0;
-                const wasInAir = !this.isGrounded;
                 this.isGrounded = true;
-                this.abilityStates.canDoubleJump = true;
-                // Reset double jump cooldown UI when landing
-                if (wasInAir) this.resetDoubleJumpCooldownUI();
             } else {
                 // Check collision with obstacles and walls (only blocks that are too tall to step onto)
                 const collisionResult = this.checkPlayerCollision(oldX, oldY, oldZ, this.stepHeight);
@@ -1292,20 +1518,12 @@ export class Game {
             if (feetY <= finalGroundHeight) {
                 this.player.y = finalGroundHeight + this.currentHeight / 2;
                 this.velocity.y = 0;
-                const wasInAir = !this.isGrounded;
                 this.isGrounded = true;
-                this.abilityStates.canDoubleJump = true;
-                // Reset double jump cooldown UI when landing
-                if (wasInAir) this.resetDoubleJumpCooldownUI();
             } else if (this.velocity.y <= 0 && feetY - finalGroundHeight < 0.15) {
                 // Small tolerance for landing on surfaces (helps with ramps and edges)
                 this.player.y = finalGroundHeight + this.currentHeight / 2;
                 this.velocity.y = 0;
-                const wasInAir = !this.isGrounded;
                 this.isGrounded = true;
-                this.abilityStates.canDoubleJump = true;
-                // Reset double jump cooldown UI when landing
-                if (wasInAir) this.resetDoubleJumpCooldownUI();
             } else if (feetY > finalGroundHeight + 0.2) {
                 this.isGrounded = false;
             }
@@ -1467,8 +1685,11 @@ export class Game {
     }
     
     jump() {
+        // Cannot jump while in cover mode
+        if (this.isInCover) return;
+        
         if (this.isGrounded) {
-            // Normal first jump from ground
+            // Normal jump from ground
             this.velocity.y = this.jumpForce;
             this.isGrounded = false;
             
@@ -1486,41 +1707,64 @@ export class Game {
                     this.app.ui.showAbilityCooldown(highJumpSlot, cooldownDuration);
                 }
             }
-        } else if (this.abilityStates.canDoubleJump) {
-            // In the air - check for double jump ability
-            let doubleJumpSlot = null;
-            if (this.abilities.slot1 === 'doubleJump') doubleJumpSlot = 'slot1';
-            else if (this.abilities.slot2 === 'doubleJump') doubleJumpSlot = 'slot2';
+        }
+    }
+    
+    // ==================== COVER SYSTEM ====================
+    
+    /**
+     * Toggle cover mode
+     */
+    toggleCover() {
+        if (!this.playerController || !this.player || !this.isGrounded) return;
+        
+        if (this.isInCover) {
+            this.exitCover();
+        } else {
+            // Set colliders for cover detection
+            this.playerController.setColliders(this.colliders);
             
-            if (doubleJumpSlot) {
-                // Double jump - second jump in the air
-                this.velocity.y = this.jumpForce * 0.9;
-                this.abilityStates.canDoubleJump = false;
+            // Try to enter cover
+            if (this.playerController.enterCover(this.player)) {
+                this.isInCover = true;
+                this.coverInfo = this.playerController.coverInfo;
+                this.isCrouching = true; // Cover mode is automatically crouching
                 
-                // Show cooldown on correct slot (visual only - resets when landing)
+                // Sync controller state
+                this.playerController.isInCover = true;
+                this.playerController.isCrouching = true;
+                
+                // Show cover indicator
                 if (this.app.ui) {
-                    // Show as used (0% = fully on cooldown)
-                    this.app.ui.updateAbilityCooldown(doubleJumpSlot, 0);
+                    this.app.ui.showFloatingText('IN COVER', 'info');
                 }
-                
-                console.log(`🦘 Double Jump used (${doubleJumpSlot})`);
             }
         }
     }
     
     /**
-     * Reset double jump cooldown UI when player lands
+     * Exit cover mode
      */
-    resetDoubleJumpCooldownUI() {
-        // Find which slot has doubleJump
-        let doubleJumpSlot = null;
-        if (this.abilities.slot1 === 'doubleJump') doubleJumpSlot = 'slot1';
-        else if (this.abilities.slot2 === 'doubleJump') doubleJumpSlot = 'slot2';
-        
-        if (doubleJumpSlot && this.app.ui) {
-            // Reset to ready (100% = no cooldown)
-            this.app.ui.updateAbilityCooldown(doubleJumpSlot, 100);
+    exitCover() {
+        if (this.playerController) {
+            this.playerController.exitCover();
+            this.playerController.isInCover = false;
+            this.playerController.coverInfo = null;
         }
+        this.isInCover = false;
+        this.coverInfo = null;
+        this.isPeeking = false;
+        this.peekDirection = null;
+    }
+    
+    /**
+     * Get camera offset for peeking in cover
+     */
+    getCoverPeekOffset() {
+        if (!this.isInCover || !this.playerController) {
+            return { x: 0, y: 0, z: 0 };
+        }
+        return this.playerController.getPeekCameraOffset();
     }
     
     // ==================== WEAPONS ====================
@@ -1743,13 +1987,6 @@ export class Game {
         let activated = false;
         
         switch (ability) {
-            case 'doubleJump':
-                if (!this.isGrounded && this.abilityStates.canDoubleJump) {
-                    this.velocity.y = this.jumpForce * 0.9;
-                    this.abilityStates.canDoubleJump = false;
-                    activated = true;
-                }
-                break;
             case 'dash':
                 activated = this.activateDash();
                 break;
@@ -1784,7 +2021,7 @@ export class Game {
         
         if (activated) {
             const cooldowns = {
-                doubleJump: 500, dash: 3000, grapple: 8000, highJump: 2000,
+                dash: 3000, grapple: 8000, highJump: 2000,
                 shield: 15000, invisibility: 20000
             };
             this.abilityCooldowns[ability] = now + (cooldowns[ability] || 1000);
@@ -2068,6 +2305,18 @@ export class Game {
     }
     
     startADS() {
+        // Check cover restrictions for aiming
+        if (this.isInCover && this.playerController) {
+            const aimCheck = this.playerController.canAimInCover();
+            if (!aimCheck.canAim) {
+                // Cannot aim in high cover when not at edge
+                if (this.app.ui) {
+                    this.app.ui.showFloatingText('Move to edge or low cover to aim', 'warning');
+                }
+                return;
+            }
+        }
+        
         this.isAiming = true;
         if (this.cameraController) {
             this.cameraController.startADS();
@@ -2252,7 +2501,7 @@ export class Game {
                 players.push({
                     id: p.id,
                     name: isLocal ? (this.app?.playerName || p.name || 'You') : (p.name || remotePlayer?.name || 'Player'),
-                    avatar: p.avatar || (isLocal ? this.app?.auth?.getUser()?.avatar : null) || '👤',
+                    avatar: p.avatar || (isLocal ? this.app?.auth?.user?.avatar : null) || '👤',
                     team: p.team,
                     kills: p.kills || 0,
                     deaths: p.deaths || 0,
@@ -2270,7 +2519,7 @@ export class Game {
                 players.push({
                     id: mySocketId,
                     name: this.app?.playerName || 'You',
-                    avatar: this.app?.auth?.getUser()?.avatar || '👤',
+                    avatar: this.app?.auth?.user?.avatar || '👤',
                     team: this.player.team,
                     kills: this.player.kills || 0,
                     deaths: this.player.deaths || 0,
@@ -2288,7 +2537,7 @@ export class Game {
                 players.push({
                     id: mySocketId,
                     name: this.app?.playerName || 'You',
-                    avatar: this.app?.auth?.getUser()?.avatar || '👤',
+                    avatar: this.app?.auth?.user?.avatar || '👤',
                     team: this.player.team,
                     kills: this.player.kills || 0,
                     deaths: this.player.deaths || 0,
@@ -2515,6 +2764,7 @@ export class Game {
     
     /**
      * Set animation for other players based on movement state
+     * Uses smooth crossfading for natural transitions
      * @param {object} player - The player object
      * @param {string} state - 'idle', 'walk', or 'run'
      */
@@ -2523,47 +2773,77 @@ export class Game {
         
         if (player.currentAnimation === state) return;
         
-        const fadeTime = 0.15;
+        // Transition durations - longer for smoother blends
+        const transitionDurations = {
+            'idle_to_walk': 0.3,
+            'idle_to_run': 0.35,
+            'walk_to_idle': 0.4,
+            'walk_to_run': 0.2,
+            'run_to_idle': 0.5,
+            'run_to_walk': 0.25,
+            'default': 0.3
+        };
         
-        // Fade out all animations
-        if (player.idleAction) {
-            player.idleAction.fadeOut(fadeTime);
-        }
-        if (player.walkAction) {
-            player.walkAction.fadeOut(fadeTime);
-        }
-        if (player.runAction) {
-            player.runAction.fadeOut(fadeTime);
+        // Get appropriate transition duration
+        const transitionKey = `${player.currentAnimation || 'idle'}_to_${state}`;
+        const fadeTime = transitionDurations[transitionKey] || transitionDurations.default;
+        
+        // Get the current playing action
+        let currentAction = null;
+        if (player.currentAnimation === 'idle' && player.idleAction) {
+            currentAction = player.idleAction;
+        } else if (player.currentAnimation === 'walk' && (player.runAction || player.walkAction)) {
+            currentAction = player.runAction || player.walkAction;
+        } else if (player.currentAnimation === 'run' && player.runAction) {
+            currentAction = player.runAction;
         }
         
-        // Use run animation for all states (walk animation is only 1 frame/pose)
-        const animAction = player.runAction || player.walkAction;
+        // Use run animation for movement states
+        const movementAction = player.runAction || player.walkAction;
         
-        if (!animAction) return;
+        // Determine target action
+        let targetAction = null;
+        let targetTimeScale = 1.0;
         
         switch (state) {
             case 'run':
-                animAction.reset().setEffectiveWeight(1).setEffectiveTimeScale(1.0).fadeIn(fadeTime).play();
-                player.currentAnimation = 'run';
+                targetAction = movementAction;
+                targetTimeScale = 1.0;
                 break;
-                
             case 'walk':
-                animAction.reset().setEffectiveWeight(1).setEffectiveTimeScale(0.6).fadeIn(fadeTime).play();
-                player.currentAnimation = 'walk';
+                targetAction = movementAction;
+                targetTimeScale = 0.6;
                 break;
-                
             case 'idle':
             default:
-                if (player.idleAction) {
-                    player.idleAction.reset().setEffectiveWeight(1).fadeIn(fadeTime).play();
-                    player.currentAnimation = 'idle';
-                } else {
-                    // No idle - use run animation at very slow speed
-                    animAction.reset().setEffectiveWeight(1).setEffectiveTimeScale(0.05).fadeIn(fadeTime).play();
-                    player.currentAnimation = 'idle';
-                }
+                targetAction = player.idleAction || movementAction;
+                targetTimeScale = player.idleAction ? 1.0 : 0.05;
                 break;
         }
+        
+        if (!targetAction) return;
+        
+        // Perform smooth crossfade transition
+        if (currentAction && currentAction !== targetAction) {
+            // Use crossFadeTo for smooth blending between different clips
+            targetAction.reset();
+            targetAction.setEffectiveTimeScale(targetTimeScale);
+            targetAction.setEffectiveWeight(1);
+            targetAction.play();
+            currentAction.crossFadeTo(targetAction, fadeTime, true);
+        } else if (currentAction === targetAction) {
+            // Same animation clip but different speed (walk <-> run)
+            this.smoothTimeScaleTransition(targetAction, targetTimeScale, fadeTime);
+        } else {
+            // No current action, just start the target
+            targetAction.reset();
+            targetAction.setEffectiveTimeScale(targetTimeScale);
+            targetAction.setEffectiveWeight(1);
+            targetAction.fadeIn(fadeTime);
+            targetAction.play();
+        }
+        
+        player.currentAnimation = state;
     }
     
     syncToServer() {
@@ -2626,10 +2906,17 @@ export class Game {
                     runAction.setLoop(this.THREE.LoopRepeat);
                 }
                 
-                // Setup idle animation
-                const idleClip = this.playerAnimations.idle;
-                if (idleClip) {
-                    idleAction = animationMixer.clipAction(idleClip);
+                // Setup idle animation - create fresh for this cloned model
+                const freshIdleClip = this.skeletonIdleAnimation.createIdleClip(
+                    model,
+                    {
+                        duration: 4.0,
+                        breathingIntensity: 0.015,
+                    }
+                );
+                
+                if (freshIdleClip) {
+                    idleAction = animationMixer.clipAction(freshIdleClip);
                     idleAction.setLoop(this.THREE.LoopRepeat);
                     idleAction.setEffectiveWeight(1).play();
                 } else if (runAction) {
@@ -2640,7 +2927,7 @@ export class Game {
                     walkAction.setEffectiveWeight(1).setEffectiveTimeScale(0.01).play();
                 }
                 
-                console.log(`✅ Other player ${data.id} using GLB model`);
+                console.log(`✅ Other player ${data.id} using GLB model with fresh idle animation`);
             }
         } else {
             // Fallback to procedural mesh
@@ -3016,7 +3303,10 @@ export class Game {
         this.player.z = spawnPoint.z;
         this.velocity = { x: 0, y: 0, z: 0 };
         this.isGrounded = true;
-        this.abilityStates.canDoubleJump = true;
+        this.isInCover = false;
+        this.coverInfo = null;
+        this.isPeeking = false;
+        this.peekDirection = null;
         
         // Reset ability cooldowns on respawn
         this.abilityCooldowns = {};

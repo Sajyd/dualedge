@@ -218,7 +218,7 @@
                             <span class="challenge-icon">🎯</span>
                             <div class="challenge-info">
                                 <span class="challenge-name">Get 5 Eliminations</span>
-                                <span class="challenge-reward">+100 XP</span>
+                                <span class="challenge-reward">+50 XP</span>
                             </div>
                             <span class="challenge-progress" id="challenge-kills-progress">0/5</span>
                         </div>
@@ -226,7 +226,7 @@
                             <span class="challenge-icon">💀</span>
                             <div class="challenge-info">
                                 <span class="challenge-name">Win a Match</span>
-                                <span class="challenge-reward">+250 XP</span>
+                                <span class="challenge-reward">+100 XP</span>
                             </div>
                             <span class="challenge-progress" id="challenge-wins-progress">0/1</span>
                         </div>
@@ -332,11 +332,12 @@
                 <button class="btn btn-ghost btn-small" id="btn-join-party">JOIN PARTY</button>
             </div>
             
-            <!-- Center - Browse Rooms -->
+            <!-- Center - Matchmaking Info -->
             <div class="lobby-bottom-center">
-                <button class="btn btn-ghost" id="btn-browse-rooms">
-                    BROWSE ROOMS
-                </button>
+                <div class="matchmaking-info">
+                    <span class="info-icon">⚡</span>
+                    <span class="info-text">MATCHMAKING ACTIVE</span>
+                </div>
             </div>
             
             <!-- Right - Play Button with Queue Status -->
@@ -373,55 +374,93 @@
         </div>
     </div>
 
-    <!-- Loadout Selection Screen (Pre-match) -->
+    <!-- Loadout Selection Screen - Full Page -->
     <div id="ability-screen" class="screen">
-        <div class="screen-bg cyber-bg"></div>
-        <div class="ability-content loadout-content">
-            <h2 class="screen-title">LOADOUT</h2>
-            <p class="screen-subtitle">Select your weapon and 2 abilities</p>
-            
-            <!-- Weapon Selection -->
-            <div class="loadout-section">
-                <h3 class="loadout-section-title">PRIMARY WEAPON</h3>
-                <div class="weapon-selection">
-                    <div class="selected-weapon" id="selected-weapon">
-                        <span class="weapon-icon" id="selected-weapon-icon">🔫</span>
-                        <span class="weapon-name" id="selected-weapon-name">Pistol</span>
-                    </div>
-                    <div class="weapon-grid" id="loadout-weapon-grid">
-                        <!-- Weapons populated by JS -->
-                    </div>
-                </div>
+        <div class="screen-bg loadout-bg"></div>
+        <div class="loadout-full-page">
+            <!-- Header -->
+            <div class="loadout-header">
+                <button class="btn btn-ghost" id="btn-back-ability">← BACK</button>
+                <h1 class="loadout-title">LOADOUT</h1>
+                <button class="btn btn-primary btn-glow" id="btn-confirm-abilities">
+                    SAVE LOADOUT
+                </button>
             </div>
             
-            <!-- Ability Selection -->
-            <div class="loadout-section">
-                <h3 class="loadout-section-title">ABILITIES</h3>
-                <div class="ability-selection">
-                    <div class="selected-abilities">
-                        <div class="selected-slot" id="slot-1" data-slot="1">
-                            <span class="slot-key">Q</span>
-                            <span class="slot-label">SLOT 1</span>
-                            <div class="slot-ability" id="slot-1-ability"></div>
+            <!-- Main Loadout Grid -->
+            <div class="loadout-main">
+                <!-- Left: Character Skin -->
+                <div class="loadout-column skins-column">
+                    <div class="loadout-section-header">
+                        <span class="section-icon">👤</span>
+                        <h2>CHARACTER SKIN</h2>
+                    </div>
+                    <div class="skin-preview" id="character-skin-preview">
+                        <span class="preview-icon" id="selected-skin-icon">👤</span>
+                        <span class="preview-name" id="selected-skin-name">Default</span>
+                    </div>
+                    <div class="skins-grid" id="character-skins-grid">
+                        <!-- Character skins populated by JS -->
+                    </div>
+                </div>
+                
+                <!-- Center: Weapons & Abilities -->
+                <div class="loadout-column main-column">
+                    <!-- Weapon Section -->
+                    <div class="loadout-panel">
+                        <div class="loadout-section-header">
+                            <span class="section-icon">🔫</span>
+                            <h2>PRIMARY WEAPON</h2>
                         </div>
-                        <div class="selected-slot" id="slot-2" data-slot="2">
-                            <span class="slot-key">E</span>
-                            <span class="slot-label">SLOT 2</span>
-                            <div class="slot-ability" id="slot-2-ability"></div>
+                        <div class="weapon-selection-row">
+                            <div class="selected-weapon-display" id="selected-weapon">
+                                <span class="weapon-icon-big" id="selected-weapon-icon">🔫</span>
+                                <span class="weapon-name-big" id="selected-weapon-name">Pistol</span>
+                            </div>
+                        </div>
+                        <div class="weapon-grid-horizontal" id="loadout-weapon-grid">
+                            <!-- Weapons populated by JS -->
                         </div>
                     </div>
                     
-                    <div class="ability-grid" id="ability-grid">
-                        <!-- Abilities populated by JS -->
+                    <!-- Abilities Section -->
+                    <div class="loadout-panel">
+                        <div class="loadout-section-header">
+                            <span class="section-icon">⚡</span>
+                            <h2>ABILITIES</h2>
+                        </div>
+                        <div class="ability-slots-row">
+                            <div class="selected-slot large" id="slot-1" data-slot="1">
+                                <span class="slot-key">Q</span>
+                                <div class="slot-ability-display" id="slot-1-ability"></div>
+                                <span class="slot-label">SLOT 1</span>
+                            </div>
+                            <div class="selected-slot large" id="slot-2" data-slot="2">
+                                <span class="slot-key">E</span>
+                                <div class="slot-ability-display" id="slot-2-ability"></div>
+                                <span class="slot-label">SLOT 2</span>
+                            </div>
+                        </div>
+                        <div class="ability-grid-compact" id="ability-grid">
+                            <!-- Abilities populated by JS -->
+                        </div>
                     </div>
                 </div>
-            </div>
-            
-            <div class="ability-footer">
-                <button class="btn btn-secondary" id="btn-back-ability">← BACK</button>
-                <button class="btn btn-primary btn-glow" id="btn-confirm-abilities" disabled>
-                    <span class="btn-text">SAVE LOADOUT</span>
-                </button>
+                
+                <!-- Right: Gun Skin -->
+                <div class="loadout-column skins-column">
+                    <div class="loadout-section-header">
+                        <span class="section-icon">🎨</span>
+                        <h2>GUN SKIN</h2>
+                    </div>
+                    <div class="skin-preview" id="gun-skin-preview">
+                        <span class="preview-icon" id="selected-gun-skin-icon">🔫</span>
+                        <span class="preview-name" id="selected-gun-skin-name">Factory New</span>
+                    </div>
+                    <div class="skins-grid" id="gun-skins-grid">
+                        <!-- Gun skins populated by JS -->
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -539,23 +578,6 @@
         </div>
     </div>
 
-    <!-- Room Browser Screen -->
-    <div id="browser-screen" class="screen">
-        <div class="screen-bg"></div>
-        <div class="browser-content">
-            <div class="browser-header">
-                <h2 class="screen-title">ACTIVE ARENAS</h2>
-                <button class="btn btn-icon-only" id="btn-refresh">↻</button>
-            </div>
-            <div class="room-list" id="room-list">
-                <div class="room-empty">No active arenas. Create one!</div>
-            </div>
-            <div class="browser-footer">
-                <button class="btn btn-secondary" id="btn-back-to-menu">← BACK</button>
-                <button class="btn btn-primary" id="btn-create-room">+ CREATE ARENA</button>
-            </div>
-        </div>
-    </div>
 
     <!-- Lobby Screen -->
     <div id="lobby-screen" class="screen">
@@ -913,7 +935,31 @@
     <script src="/js/MapSystem.js"></script>
     <!-- PartySystem, LobbyScene, ProgressionSystem are ES modules imported in main.js -->
     
+    <!-- Editor Test Mode Detection (runs before main.js) -->
+    <script>
+        (function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.get('editorTest') === 'true') {
+                window.EDITOR_TEST_MODE = true;
+                window.EDITOR_TEST_MAP_DATA = null;
+                
+                // Try to get map data from localStorage
+                const testMapJson = localStorage.getItem('editorTestMap');
+                if (testMapJson) {
+                    try {
+                        window.EDITOR_TEST_MAP_DATA = JSON.parse(testMapJson);
+                        console.log('🧪 Editor test mode: Map loaded from localStorage:', window.EDITOR_TEST_MAP_DATA.name);
+                    } catch (e) {
+                        console.error('Invalid test map data');
+                    }
+                }
+                
+                console.log('🧪 Editor test mode flag set');
+            }
+        })();
+    </script>
+    
     <!-- Main Entry Point -->
-    <script type="module" src="/js/main.js"></script>
+    <script type="module" src="/js/main.js?v=4"></script>
 </body>
 </html>

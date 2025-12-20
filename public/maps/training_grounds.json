@@ -1,0 +1,197 @@
+{
+  "id": "training_grounds",
+  "name": "Training Grounds",
+  "description": "A simple arena for practice matches and testing abilities",
+  "size": "small",
+  "skyColor": 5614335,
+  "groundColor": 4473924,
+  "fogEnabled": false,
+  "fogColor": 6710886,
+  "fogDensity": 0.01,
+  "objects": [
+    {
+      "userData": {
+        "id": "obj_center_platform",
+        "name": "Center Platform",
+        "type": "primitive",
+        "shape": "box",
+        "hasCollider": true,
+        "colliderType": "box"
+      },
+      "position": { "x": 0, "y": 1, "z": 0 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "scale": { "x": 4, "y": 1, "z": 4 },
+      "color": 4473924,
+      "roughness": 0.6,
+      "metalness": 0.2
+    },
+    {
+      "userData": {
+        "id": "obj_cover_1",
+        "name": "Cover Box 1",
+        "type": "primitive",
+        "shape": "box",
+        "hasCollider": true,
+        "colliderType": "box"
+      },
+      "position": { "x": 10, "y": 1, "z": 0 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "scale": { "x": 1.5, "y": 1, "z": 1.5 },
+      "color": 5592405,
+      "roughness": 0.7,
+      "metalness": 0
+    },
+    {
+      "userData": {
+        "id": "obj_cover_2",
+        "name": "Cover Box 2",
+        "type": "primitive",
+        "shape": "box",
+        "hasCollider": true,
+        "colliderType": "box"
+      },
+      "position": { "x": -10, "y": 1, "z": 0 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "scale": { "x": 1.5, "y": 1, "z": 1.5 },
+      "color": 5592405,
+      "roughness": 0.7,
+      "metalness": 0
+    },
+    {
+      "userData": {
+        "id": "obj_cover_3",
+        "name": "Cover Box 3",
+        "type": "primitive",
+        "shape": "box",
+        "hasCollider": true,
+        "colliderType": "box"
+      },
+      "position": { "x": 0, "y": 1, "z": 10 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "scale": { "x": 1.5, "y": 1, "z": 1.5 },
+      "color": 5592405,
+      "roughness": 0.7,
+      "metalness": 0
+    },
+    {
+      "userData": {
+        "id": "obj_cover_4",
+        "name": "Cover Box 4",
+        "type": "primitive",
+        "shape": "box",
+        "hasCollider": true,
+        "colliderType": "box"
+      },
+      "position": { "x": 0, "y": 1, "z": -10 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "scale": { "x": 1.5, "y": 1, "z": 1.5 },
+      "color": 5592405,
+      "roughness": 0.7,
+      "metalness": 0
+    },
+    {
+      "userData": {
+        "id": "obj_pillar_1",
+        "name": "Pillar 1",
+        "type": "primitive",
+        "shape": "pillar",
+        "hasCollider": true,
+        "colliderType": "box"
+      },
+      "position": { "x": 15, "y": 2.5, "z": 15 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "scale": { "x": 1, "y": 1, "z": 1 },
+      "color": 7829367,
+      "roughness": 0.5,
+      "metalness": 0.3
+    },
+    {
+      "userData": {
+        "id": "obj_pillar_2",
+        "name": "Pillar 2",
+        "type": "primitive",
+        "shape": "pillar",
+        "hasCollider": true,
+        "colliderType": "box"
+      },
+      "position": { "x": -15, "y": 2.5, "z": -15 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "scale": { "x": 1, "y": 1, "z": 1 },
+      "color": 7829367,
+      "roughness": 0.5,
+      "metalness": 0.3
+    },
+    {
+      "userData": {
+        "id": "obj_pillar_3",
+        "name": "Pillar 3",
+        "type": "primitive",
+        "shape": "pillar",
+        "hasCollider": true,
+        "colliderType": "box"
+      },
+      "position": { "x": 15, "y": 2.5, "z": -15 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "scale": { "x": 1, "y": 1, "z": 1 },
+      "color": 7829367,
+      "roughness": 0.5,
+      "metalness": 0.3
+    },
+    {
+      "userData": {
+        "id": "obj_pillar_4",
+        "name": "Pillar 4",
+        "type": "primitive",
+        "shape": "pillar",
+        "hasCollider": true,
+        "colliderType": "box"
+      },
+      "position": { "x": -15, "y": 2.5, "z": 15 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "scale": { "x": 1, "y": 1, "z": 1 },
+      "color": 7829367,
+      "roughness": 0.5,
+      "metalness": 0.3
+    }
+  ],
+  "spawnPoints": {
+    "spies": [
+      { "id": "spawn_spy_1", "x": -20, "y": 1, "z": 0 },
+      { "id": "spawn_spy_2", "x": -18, "y": 1, "z": 5 },
+      { "id": "spawn_spy_3", "x": -18, "y": 1, "z": -5 }
+    ],
+    "mercs": [
+      { "id": "spawn_merc_1", "x": 20, "y": 1, "z": 0 },
+      { "id": "spawn_merc_2", "x": 18, "y": 1, "z": 5 },
+      { "id": "spawn_merc_3", "x": 18, "y": 1, "z": -5 }
+    ],
+    "random": [
+      { "id": "spawn_random_1", "x": 0, "y": 2, "z": 0 },
+      { "id": "spawn_random_2", "x": 10, "y": 1, "z": 10 },
+      { "id": "spawn_random_3", "x": -10, "y": 1, "z": -10 },
+      { "id": "spawn_random_4", "x": 10, "y": 1, "z": -10 },
+      { "id": "spawn_random_5", "x": -10, "y": 1, "z": 10 }
+    ]
+  },
+  "flagPoints": {
+    "spies": { "x": -22, "y": 1, "z": 0 },
+    "mercs": { "x": 22, "y": 1, "z": 0 }
+  },
+  "kothZone": {
+    "x": 0,
+    "y": 0,
+    "z": 0,
+    "radius": 5
+  },
+  "bombs": [
+    {
+      "id": "bomb_A",
+      "name": "BOMB A",
+      "position": { "x": 0, "y": 1, "z": 0 }
+    }
+  ],
+  "thumbnail": null,
+  "createdAt": "2024-12-20T00:00:00.000Z",
+  "updatedAt": "2024-12-20T00:00:00.000Z"
+}
+
