@@ -341,86 +341,101 @@ class AnimationEditor {
     // ==================== GUN PROP SYSTEM ====================
     
     createGunProp() {
-        // Create a placeholder gun geometry
+        // Create a placeholder gun geometry - scaled up for visibility
         const gunGroup = new THREE.Group();
         gunGroup.name = 'GunProp';
         
+        // Scale factor for visibility (adjust based on model scale)
+        const s = 3;
+        
         // Gun body (main rectangle)
-        const bodyGeo = new THREE.BoxGeometry(0.04, 0.12, 0.25);
+        const bodyGeo = new THREE.BoxGeometry(0.04 * s, 0.12 * s, 0.25 * s);
         const gunMaterial = new THREE.MeshStandardMaterial({
-            color: 0x333333,
+            color: 0x444444,
             metalness: 0.8,
             roughness: 0.3
         });
         const body = new THREE.Mesh(bodyGeo, gunMaterial);
-        body.position.set(0, 0, 0.08);
+        body.position.set(0, 0, 0.08 * s);
         gunGroup.add(body);
         
         // Barrel
-        const barrelGeo = new THREE.CylinderGeometry(0.012, 0.015, 0.2, 8);
+        const barrelGeo = new THREE.CylinderGeometry(0.015 * s, 0.018 * s, 0.25 * s, 12);
         const barrel = new THREE.Mesh(barrelGeo, gunMaterial);
         barrel.rotation.x = Math.PI / 2;
-        barrel.position.set(0, 0.03, 0.22);
+        barrel.position.set(0, 0.03 * s, 0.26 * s);
         gunGroup.add(barrel);
         
         // Handle/Grip
-        const handleGeo = new THREE.BoxGeometry(0.03, 0.1, 0.04);
+        const handleGeo = new THREE.BoxGeometry(0.035 * s, 0.12 * s, 0.05 * s);
         const handle = new THREE.Mesh(handleGeo, gunMaterial);
         handle.rotation.x = -0.3;
-        handle.position.set(0, -0.07, -0.02);
+        handle.position.set(0, -0.08 * s, -0.02 * s);
         gunGroup.add(handle);
         
         // Trigger guard
-        const guardGeo = new THREE.TorusGeometry(0.02, 0.005, 8, 12, Math.PI);
+        const guardGeo = new THREE.TorusGeometry(0.025 * s, 0.006 * s, 8, 12, Math.PI);
         const guard = new THREE.Mesh(guardGeo, gunMaterial);
         guard.rotation.y = Math.PI / 2;
-        guard.position.set(0, -0.025, 0.02);
+        guard.position.set(0, -0.03 * s, 0.02 * s);
         gunGroup.add(guard);
         
         // Magazine
-        const magGeo = new THREE.BoxGeometry(0.025, 0.08, 0.04);
+        const magGeo = new THREE.BoxGeometry(0.03 * s, 0.1 * s, 0.05 * s);
         const mag = new THREE.Mesh(magGeo, gunMaterial);
-        mag.position.set(0, -0.06, 0.06);
+        mag.position.set(0, -0.07 * s, 0.06 * s);
         gunGroup.add(mag);
         
-        // Sight
-        const sightGeo = new THREE.BoxGeometry(0.015, 0.02, 0.03);
+        // Sight (front)
+        const sightGeo = new THREE.BoxGeometry(0.02 * s, 0.025 * s, 0.035 * s);
         const sight = new THREE.Mesh(sightGeo, gunMaterial);
-        sight.position.set(0, 0.07, 0.05);
+        sight.position.set(0, 0.08 * s, 0.05 * s);
         gunGroup.add(sight);
         
-        // Add wireframe overlay
+        // Add wireframe overlay for visibility
         gunGroup.traverse(child => {
             if (child.isMesh) {
                 child.castShadow = true;
-                // Add subtle edge highlight
+                // Add bright edge highlight
                 const edges = new THREE.EdgesGeometry(child.geometry);
-                const edgeMat = new THREE.LineBasicMaterial({ color: 0x00d4ff, opacity: 0.5, transparent: true });
+                const edgeMat = new THREE.LineBasicMaterial({ 
+                    color: 0x00ffff, 
+                    opacity: 0.8, 
+                    transparent: true,
+                    linewidth: 2
+                });
                 const edgeLines = new THREE.LineSegments(edges, edgeMat);
                 child.add(edgeLines);
             }
         });
         
         this.gunProp = gunGroup;
+        this.gunProp.visible = this.showGunProp; // Apply initial visibility state
         
-        // Attach to right hand bone by default
+        // Try to attach to right hand bone
         const handBone = this.findBoneByPattern('RightHand');
         if (handBone) {
             this.attachGunToBone(handBone.name);
+            console.log('🔫 Gun attached to bone:', handBone.name);
         } else {
-            // Just add to scene if no hand bone found
+            // Add to scene root if no hand bone found - position it visibly
+            this.gunProp.position.set(0.5, 1.2, 0);
             this.scene.add(this.gunProp);
+            console.log('🔫 Gun added to scene (no hand bone found)');
         }
         
         // Set default offset for typical hand position
         this.gunOffset = {
-            position: { x: 0.02, y: 0.05, z: 0.08 },
-            rotation: { x: -Math.PI / 2, y: 0, z: Math.PI / 2 },
+            position: { x: 0, y: 0.05, z: 0.1 },
+            rotation: { x: 0, y: 0, z: 0 },
             scale: { x: 1, y: 1, z: 1 }
         };
         this.applyGunOffset();
         
-        console.log('🔫 Gun prop created and attached');
+        // Update toggle button state
+        document.getElementById('btn-toggle-gun')?.classList.toggle('active', this.showGunProp);
+        
+        console.log('🔫 Gun prop created, visible:', this.showGunProp);
     }
     
     attachGunToBone(boneName) {
@@ -878,6 +893,58 @@ class AnimationEditor {
         if (rootBone) {
             this.buildBoneTreeRecursive(rootBone, treeContainer, 0);
         }
+        
+        // Populate gun attach bone dropdown
+        this.populateGunBoneDropdown();
+    }
+    
+    populateGunBoneDropdown() {
+        const dropdown = document.getElementById('gun-attach-bone');
+        if (!dropdown) return;
+        
+        dropdown.innerHTML = '';
+        
+        // Add common hand bones first
+        const handBones = [];
+        const otherBones = [];
+        
+        this.bones.forEach((bone, name) => {
+            const lowerName = name.toLowerCase();
+            if (lowerName.includes('hand') || lowerName.includes('wrist')) {
+                handBones.push(name);
+            } else {
+                otherBones.push(name);
+            }
+        });
+        
+        // Sort and add hand bones first
+        handBones.sort().forEach(name => {
+            const option = document.createElement('option');
+            option.value = name;
+            option.textContent = this.normalizeBoneName(name);
+            dropdown.appendChild(option);
+        });
+        
+        // Add separator
+        if (handBones.length > 0 && otherBones.length > 0) {
+            const sep = document.createElement('option');
+            sep.disabled = true;
+            sep.textContent = '──────────';
+            dropdown.appendChild(sep);
+        }
+        
+        // Add other bones
+        otherBones.sort().forEach(name => {
+            const option = document.createElement('option');
+            option.value = name;
+            option.textContent = this.normalizeBoneName(name);
+            dropdown.appendChild(option);
+        });
+        
+        // Select current attach bone if any
+        if (this.gunAttachBone) {
+            dropdown.value = this.gunAttachBone.name;
+        }
     }
     
     buildBoneTreeRecursive(bone, container, depth) {
@@ -1269,7 +1336,7 @@ class AnimationEditor {
             this.loop = e.target.checked;
         });
         
-        // Timeline click - use Math.floor with offset for better snap-to-frame feel
+        // Timeline click - go to clicked frame (no offset - frame 0 starts at 0px)
         const tracks = document.getElementById('timeline-tracks');
         tracks?.addEventListener('click', (e) => {
             // Ignore if clicking on a keyframe marker
@@ -1277,8 +1344,8 @@ class AnimationEditor {
             
             const rect = tracks.getBoundingClientRect();
             const x = e.clientX - rect.left;
-            // Add 10px offset (half of 20px frame width) for centered snapping
-            const frame = Math.floor((x + 10) / 20);
+            // Each frame is 20px wide, frame N starts at N*20
+            const frame = Math.floor(x / 20);
             this.goToFrame(Math.max(0, Math.min(this.totalFrames, frame)));
         });
         
@@ -1298,7 +1365,7 @@ class AnimationEditor {
             
             const rect = tracks.getBoundingClientRect();
             const x = e.clientX - rect.left;
-            const newFrame = Math.floor((x + 10) / 20);
+            const newFrame = Math.floor(x / 20);
             
             this.moveKeyframe(oldFrame, newFrame, type);
         });
