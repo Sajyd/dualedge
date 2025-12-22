@@ -1729,6 +1729,230 @@ html, body {
     color: var(--primary);
 }
 
+/* ==================== BROWSE GAMES MODAL ==================== */
+.browse-games-modal {
+    min-width: 550px;
+    max-width: 700px;
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.browse-games-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+}
+
+.browse-games-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: var(--space-md);
+    border-bottom: 1px solid var(--border);
+}
+
+.browse-games-info {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+
+.browse-games-list {
+    flex: 1;
+    max-height: 400px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+}
+
+.browse-games-loading,
+.browse-games-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-xl);
+    text-align: center;
+    gap: var(--space-sm);
+}
+
+.browse-games-empty .empty-icon {
+    font-size: 3rem;
+    opacity: 0.5;
+}
+
+.browse-games-empty .empty-text {
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+}
+
+.browse-games-empty .empty-hint {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    opacity: 0.7;
+}
+
+.browse-game-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    padding: var(--space-md);
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition: all 0.2s ease;
+}
+
+.browse-game-item:hover {
+    background: rgba(0, 0, 0, 0.4);
+    border-color: var(--primary-dim);
+    transform: translateX(4px);
+}
+
+.browse-game-item .game-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+}
+
+.browse-game-item .game-mode {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
+.browse-game-item .game-mode-icon {
+    font-size: 1.3rem;
+}
+
+.browse-game-item .game-mode-name {
+    font-family: var(--font-display);
+    font-size: 1rem;
+    color: var(--text-white);
+    letter-spacing: 0.05em;
+}
+
+.browse-game-item .game-map {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    font-size: 0.75rem;
+}
+
+.browse-game-item .map-label {
+    color: var(--text-muted);
+}
+
+.browse-game-item .map-name {
+    color: var(--text-gray);
+}
+
+.browse-game-item .game-status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+}
+
+.browse-game-item .game-players,
+.browse-game-item .game-slots {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 50px;
+}
+
+.browse-game-item .players-count,
+.browse-game-item .slots-count {
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+    color: var(--text-white);
+}
+
+.browse-game-item .slots-count {
+    color: var(--success);
+}
+
+.browse-game-item .players-label,
+.browse-game-item .slots-label {
+    font-size: 0.6rem;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.browse-game-item .game-status-badge {
+    padding: var(--space-xs) var(--space-sm);
+    font-size: 0.65rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    border-radius: 4px;
+    text-transform: uppercase;
+}
+
+.browse-game-item .game-status-badge.playing {
+    background: rgba(92, 184, 92, 0.2);
+    color: var(--success);
+    border: 1px solid var(--success);
+}
+
+.browse-game-item .game-status-badge.waiting {
+    background: rgba(91, 192, 222, 0.2);
+    color: var(--info);
+    border: 1px solid var(--info);
+}
+
+.browse-game-item .game-status-badge.countdown {
+    background: rgba(240, 173, 78, 0.2);
+    color: var(--warning);
+    border: 1px solid var(--warning);
+}
+
+.browse-game-item .btn-join-game {
+    padding: var(--space-sm) var(--space-md);
+    font-size: 0.8rem;
+    min-width: 80px;
+}
+
+.browse-games-footer {
+    margin-top: var(--space-md);
+    padding-top: var(--space-md);
+    border-top: 1px solid var(--border);
+    text-align: center;
+}
+
+.browse-games-hint {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+/* Responsive browse games modal */
+@media (max-width: 600px) {
+    .browse-games-modal {
+        min-width: auto;
+        max-width: 95vw;
+        margin: var(--space-sm);
+    }
+    
+    .browse-game-item {
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-sm);
+    }
+    
+    .browse-game-item .game-status {
+        justify-content: space-between;
+    }
+    
+    .browse-game-item .btn-join-game {
+        width: 100%;
+    }
+}
+
 /* Legacy Support - Keep menu-row for compatibility */
 .menu-row {
     display: flex;
@@ -2782,11 +3006,18 @@ input[type="text"]::placeholder {
 .shop-main {
     flex: 1;
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: 1.5fr 1fr;
+    grid-template-rows: auto auto;
     gap: var(--space-lg);
     padding: var(--space-lg);
-    overflow: hidden;
+    overflow-y: auto;
 }
+
+/* Explicit positioning to prevent overlap/swapping */
+.crates-section { grid-column: 1; grid-row: 1; }
+.featured-section { grid-column: 2; grid-row: 1; }
+.items-section { grid-column: 1; grid-row: 2; }
+.sidebar-section { grid-column: 2; grid-row: 2; }
 
 .shop-section {
     display: flex;
@@ -2796,7 +3027,149 @@ input[type="text"]::placeholder {
     border: 1px solid var(--border);
     border-radius: 16px;
     padding: var(--space-lg);
+    position: relative;
+}
+
+/* Items Grid & Cards */
+.items-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: var(--space-md);
+    margin-bottom: var(--space-xl);
+}
+
+.item-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: var(--space-md);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    transition: all 0.2s ease;
+    position: relative;
     overflow: hidden;
+}
+
+.item-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 4px;
+    height: 100%;
+    background: var(--rarity-color);
+}
+
+.item-card:hover:not(.owned) {
+    transform: translateY(-4px);
+    border-color: var(--rarity-color);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.item-card.owned {
+    opacity: 0.8;
+}
+
+.item-icon-wrapper {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.item-icon {
+    font-size: 2rem;
+}
+
+.item-rarity-badge {
+    font-family: var(--font-display);
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    color: var(--rarity-color);
+    letter-spacing: 0.1em;
+}
+
+.item-info {
+    flex: 1;
+}
+
+.item-name {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+    color: var(--text-white);
+    margin-bottom: 2px;
+}
+
+.item-desc {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.item-buy-actions {
+    display: flex;
+    gap: var(--space-xs);
+    margin-top: var(--space-sm);
+}
+
+.btn-buy-item {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: var(--space-sm);
+    font-size: 0.9rem;
+    font-weight: bold;
+}
+
+.btn-owned {
+    width: 100%;
+    background: rgba(255, 255, 255, 0.1) !important;
+    color: var(--text-gray) !important;
+    border-color: transparent !important;
+}
+
+/* Sidebar Section */
+.shop-notice-card {
+    background: rgba(255, 149, 0, 0.05);
+    border: 1px solid rgba(255, 149, 0, 0.2);
+    border-radius: 12px;
+    padding: var(--space-md);
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+.ability-preview-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: var(--space-md);
+}
+
+.ability-preview-icon {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.4);
+    border: 1px solid var(--rarity-color);
+    border-radius: 4px;
+    font-size: 1.2rem;
+}
+
+.ability-preview-more {
+    font-size: 0.8rem;
+    display: flex;
+    align-items: flex-end;
+    color: var(--text-gray);
+}
+
+.drop-rates-info {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
 }
 
 .section-title {
@@ -3444,13 +3817,15 @@ input[type="text"]::placeholder {
 /* Responsive Shop */
 @media (max-width: 1200px) {
     .shop-main {
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto auto auto;
     }
     
-    .collection-section {
-        grid-column: span 2;
-    }
-    
+    .crates-section { grid-column: 1; grid-row: 1; }
+    .featured-section { grid-column: 1; grid-row: 2; }
+    .items-section { grid-column: 1; grid-row: 3; }
+    .sidebar-section { grid-column: 1; grid-row: 4; }
+
     .drop-rates-info {
         flex-direction: row;
         flex-wrap: wrap;
@@ -3464,16 +3839,16 @@ input[type="text"]::placeholder {
 
 @media (max-width: 768px) {
     .shop-main {
-        grid-template-columns: 1fr;
-    overflow-y: auto;
-}
+        padding: var(--space-md);
+        gap: var(--space-md);
+    }
 
     .shop-section {
-        max-height: none;
+        padding: var(--space-md);
     }
-    
-    .collection-section {
-        grid-column: span 1;
+
+    .items-grid {
+        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
     }
     
     .drop-rate-card {
@@ -6804,27 +7179,53 @@ input[type="text"]::placeholder {
 /* ==================== OPTIONS SCREEN ==================== */
 
 #options-screen {
-    align-items: center;
+    flex-direction: column;
+    align-items: stretch;
     justify-content: flex-start;
-    padding-top: var(--space-xl);
-    overflow-y: auto;
+    overflow: hidden;
+    padding-top: 0;
 }
 
-.options-content {
-    width: 100%;
-    max-width: 800px;
-    padding: var(--space-lg);
+.options-header-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--space-md) var(--space-lg);
+    background: rgba(0, 0, 0, 0.6);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(10px);
+    flex-shrink: 0;
+}
+
+.options-title {
+    font-family: var(--font-display);
+    font-size: 2rem;
+    letter-spacing: 0.15em;
+    color: var(--text-white);
+    text-shadow: 0 0 20px var(--primary-glow);
+}
+
+.options-header-spacer {
+    width: 180px;
+}
+
+.options-main {
+    flex: 1;
     display: flex;
     flex-direction: column;
-    gap: var(--space-lg);
+    overflow: hidden;
+}
+
+.options-tabs-container {
+    background: rgba(255, 255, 255, 0.02);
+    padding: var(--space-md) 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    flex-shrink: 0;
 }
 
 .options-tabs {
     display: flex;
-    gap: var(--space-xs);
-    background: var(--bg-card);
-    padding: var(--space-xs);
-    border-radius: 8px;
+    gap: var(--space-sm);
     justify-content: center;
 }
 
@@ -6843,17 +7244,45 @@ input[type="text"]::placeholder {
 
 .options-tab:hover {
     color: var(--text-white);
+    background: rgba(255, 255, 255, 0.05);
 }
 
 .options-tab.active {
     background: var(--primary);
     color: var(--bg-void);
+    box-shadow: 0 0 15px var(--primary-glow);
+}
+
+.options-content-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--space-xl) var(--space-lg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    scrollbar-width: thin;
+    scrollbar-color: var(--primary) transparent;
+}
+
+.options-content-scroll::-webkit-scrollbar {
+    width: 6px;
+}
+
+.options-content-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.options-content-scroll::-webkit-scrollbar-thumb {
+    background: var(--primary);
+    border-radius: 3px;
 }
 
 .options-panel {
+    width: 100%;
+    max-width: none;
     display: none;
     flex-direction: column;
-    gap: var(--space-lg);
+    gap: var(--space-xl);
     animation: fadeIn 0.3s ease-out;
 }
 
@@ -6971,14 +7400,31 @@ input[type="text"]::placeholder {
 }
 
 /* Option Rows (Audio/Graphics) */
+.options-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: var(--space-lg);
+    width: 100%;
+}
+
 .option-row {
     display: flex;
     align-items: center;
-    gap: var(--space-md);
-    padding: var(--space-md);
-    background: var(--bg-card);
+    gap: var(--space-xl);
+    padding: var(--space-md) var(--space-lg);
+    background: rgba(255, 255, 255, 0.02);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 12px;
+    transition: all 0.2s ease;
+}
+
+.option-row:hover {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: var(--primary-low);
 }
 
 .option-label {
@@ -6986,6 +7432,7 @@ input[type="text"]::placeholder {
     font-size: 0.9rem;
     color: var(--text-gray);
     min-width: 160px;
+    font-weight: 500;
 }
 
 .option-slider {
@@ -7171,13 +7618,30 @@ input[type="text"]::placeholder {
 
 /* Responsive Options */
 @media (max-width: 768px) {
-    .options-content {
-        padding: var(--space-md);
+    .options-header-bar {
+        padding: var(--space-sm) var(--space-md);
     }
-    
+
+    .options-title {
+        font-size: 1.5rem;
+    }
+
+    .options-header-spacer {
+        display: none;
+    }
+
     .options-tabs {
         flex-wrap: wrap;
-        justify-content: center;
+        padding: 0 var(--space-md);
+    }
+    
+    .options-tab {
+        padding: var(--space-xs) var(--space-md);
+        font-size: 0.8rem;
+    }
+
+    .options-content-scroll {
+        padding: var(--space-lg) var(--space-md);
     }
     
     .keybindings-grid {
@@ -7198,6 +7662,7 @@ input[type="text"]::placeholder {
     .option-row {
         flex-direction: column;
         align-items: flex-start;
+        gap: var(--space-sm);
     }
     
     .option-label {

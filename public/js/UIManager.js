@@ -128,6 +128,19 @@ export class UIManager {
         this.bindClick('btn-confirm-join', () => this.joinPartyFromModal());
         this.bindClick('btn-leave-party', () => this.app.party?.leaveParty());
         
+        // Browse games modal
+        this.bindClick('btn-browse-games', () => this.showBrowseGamesModal());
+        this.bindClick('browse-games-modal-close', () => this.hideBrowseGamesModal());
+        this.bindClick('btn-refresh-games', () => this.refreshActiveGames());
+        
+        // Close browse games modal on overlay click
+        const browseGamesModal = document.getElementById('browse-games-modal');
+        if (browseGamesModal) {
+            browseGamesModal.addEventListener('click', (e) => {
+                if (e.target === browseGamesModal) this.hideBrowseGamesModal();
+            });
+        }
+        
         // Game mode selection
         this.setupGameModeCards();
         
@@ -537,6 +550,97 @@ export class UIManager {
             // UI will be updated when partyJoined/partyUpdate events are received
         } catch (error) {
             this.showNotification(error.message || 'Failed to join party', 'error');
+        }
+    }
+    
+    // ==================== BROWSE GAMES MODAL ====================
+    
+    showBrowseGamesModal() {
+        const modal = document.getElementById('browse-games-modal');
+        if (modal) {
+            modal.classList.remove('hidden');
+            // Request the list of active games
+            this.refreshActiveGames();
+        }
+    }
+    
+    hideBrowseGamesModal() {
+        const modal = document.getElementById('browse-games-modal');
+        if (modal) {
+            modal.classList.add('hidden');
+        }
+    }
+    
+    refreshActiveGames() {
+        const listEl = document.getElementById('browse-games-list');
+        if (listEl) {
+            listEl.innerHTML = '<div class="browse-games-loading">Loading active games...</div>';
+        }
+        
+        // Request games from server
+        if (this.app.network) {
+            this.app.network.getActiveGames();
+        }
+    }
+    
+    updateActiveGamesList(games) {
+        const listEl = document.getElementById('browse-games-list');
+        if (!listEl) return;
+        
+        if (!games || games.length === 0) {
+            listEl.innerHTML = `
+                <div class="browse-games-empty">
+                    <span class="empty-icon">🎮</span>
+                    <span class="empty-text">No active games with free slots</span>
+                    <span class="empty-hint">Start a new match using the PLAY button</span>
+                </div>
+            `;
+            return;
+        }
+        
+        listEl.innerHTML = games.map(game => `
+            <div class="browse-game-item" data-room-id="${game.roomId}">
+                <div class="game-info">
+                    <div class="game-mode">
+                        <span class="game-mode-icon">${game.gameModeIcon}</span>
+                        <span class="game-mode-name">${game.gameModeName}</span>
+                    </div>
+                    <div class="game-map">
+                        <span class="map-label">Map:</span>
+                        <span class="map-name">${game.mapName}</span>
+                    </div>
+                </div>
+                <div class="game-status">
+                    <div class="game-players">
+                        <span class="players-count">${game.currentPlayers}/${game.maxPlayers}</span>
+                        <span class="players-label">Players</span>
+                    </div>
+                    <div class="game-slots">
+                        <span class="slots-count">${game.freeSlots}</span>
+                        <span class="slots-label">Slots Free</span>
+                    </div>
+                    <span class="game-status-badge ${game.status}">${game.status === 'playing' ? 'IN PROGRESS' : game.status.toUpperCase()}</span>
+                </div>
+                <button class="btn btn-primary btn-join-game">JOIN</button>
+            </div>
+        `).join('');
+        
+        // Add click handlers for join buttons
+        listEl.querySelectorAll('.browse-game-item').forEach(item => {
+            const joinBtn = item.querySelector('.btn-join-game');
+            const roomId = item.dataset.roomId;
+            
+            if (joinBtn && roomId) {
+                joinBtn.addEventListener('click', () => this.joinActiveGame(roomId));
+            }
+        });
+    }
+    
+    joinActiveGame(roomId) {
+        if (this.app.network) {
+            this.hideBrowseGamesModal();
+            this.showNotification('Joining game...', 'info');
+            this.app.network.joinActiveGame(roomId);
         }
     }
     
@@ -1441,19 +1545,21 @@ export class UIManager {
         if (!grid) return;
         
         const weapons = this.getWeaponDefinitions();
-        // All weapons are unlocked by default
+        const ownedWeapons = this.getOwnedItems().weapons || [];
         
         // Filter out knife (always secondary) and show only primary weapons
         const primaryWeapons = weapons.filter(w => w.id !== 'knife');
         
         grid.innerHTML = primaryWeapons.map(weapon => {
+            const isOwned = weapon.starter || ownedWeapons.includes(weapon.id);
             const isSelected = weapon.id === this.selectedWeapon;
             
             return `
-                <div class="loadout-weapon-item ${isSelected ? 'selected' : ''}" 
-                     data-weapon="${weapon.id}" data-owned="true">
+                <div class="loadout-weapon-item ${isSelected ? 'selected' : ''} ${!isOwned ? 'locked' : ''}" 
+                     data-weapon="${weapon.id}" data-owned="${isOwned}">
                     <span class="loadout-weapon-icon">${weapon.icon}</span>
                     <span class="loadout-weapon-name">${weapon.name}</span>
+                    ${!isOwned ? '<span class="lock-icon">🔒</span>' : ''}
                 </div>
             `;
         }).join('');
@@ -1461,6 +1567,11 @@ export class UIManager {
         // Add click handlers for weapon selection
         grid.querySelectorAll('.loadout-weapon-item').forEach(item => {
             item.addEventListener('click', () => {
+                if (item.dataset.owned === 'false') {
+                    this.showNotification('Unlock this weapon from the Shop!', 'warning');
+                    return;
+                }
+                
                 // Deselect all
                 grid.querySelectorAll('.loadout-weapon-item').forEach(i => i.classList.remove('selected'));
                 
@@ -1496,11 +1607,8 @@ export class UIManager {
         const skins = this.getSkinDefinitions().filter(s => s.type === 'character');
         const owned = this.getOwnedItems().skins || [];
         
-        // Default skin is always owned
-        if (!owned.includes('default')) owned.push('default');
-        
         grid.innerHTML = skins.map(skin => {
-            const isOwned = owned.includes(skin.id);
+            const isOwned = skin.starter || owned.includes(skin.id);
             const isSelected = skin.id === this.selectedCharacterSkin;
             
             return `
@@ -1515,8 +1623,12 @@ export class UIManager {
         }).join('');
         
         // Add click handlers
-        grid.querySelectorAll('.skin-item:not(.locked)').forEach(item => {
+        grid.querySelectorAll('.skin-item').forEach(item => {
             item.addEventListener('click', () => {
+                if (item.dataset.owned === 'false') {
+                    this.showNotification('Unlock this skin from the Shop or Crates!', 'warning');
+                    return;
+                }
                 grid.querySelectorAll('.skin-item').forEach(i => i.classList.remove('selected'));
                 item.classList.add('selected');
                 this.selectedCharacterSkin = item.dataset.skin;
@@ -1534,11 +1646,8 @@ export class UIManager {
         const skins = this.getGunSkinDefinitions();
         const owned = this.getOwnedItems().gunSkins || [];
         
-        // Default gun skin is always owned
-        if (!owned.includes('gun_default')) owned.push('gun_default');
-        
         grid.innerHTML = skins.map(skin => {
-            const isOwned = owned.includes(skin.id);
+            const isOwned = skin.starter || owned.includes(skin.id);
             const isSelected = skin.id === this.selectedGunSkin;
             
             return `
@@ -1553,8 +1662,12 @@ export class UIManager {
         }).join('');
         
         // Add click handlers
-        grid.querySelectorAll('.skin-item:not(.locked)').forEach(item => {
+        grid.querySelectorAll('.skin-item').forEach(item => {
             item.addEventListener('click', () => {
+                if (item.dataset.owned === 'false') {
+                    this.showNotification('Unlock this gun skin from the Shop or Crates!', 'warning');
+                    return;
+                }
                 grid.querySelectorAll('.skin-item').forEach(i => i.classList.remove('selected'));
                 item.classList.add('selected');
                 this.selectedGunSkin = item.dataset.skin;
@@ -1670,8 +1783,11 @@ export class UIManager {
     buildShopHTML() {
         const coins = this.getCoins();
         const diamonds = this.getDiamonds();
-        const owned = this.getOwnedItems();
+        const inventory = this.getInventory();
         const crates = this.getCrateDefinitions();
+        const weapons = this.getWeaponDefinitions().filter(w => !w.starter);
+        const characterSkins = this.getSkinDefinitions().filter(s => !s.starter);
+        const gunSkins = this.getGunSkinDefinitions().filter(s => !s.starter);
         
         return `
             <div class="shop-header-bar">
@@ -1692,7 +1808,7 @@ export class UIManager {
             </div>
             
             <div class="shop-main">
-                <!-- Left: Loot Crates Section -->
+                <!-- Top Left: Loot Crates Section -->
                 <div class="shop-section crates-section">
                     <h2 class="section-title">
                         <span class="title-icon">🎁</span>
@@ -1723,7 +1839,7 @@ export class UIManager {
                     </div>
                 </div>
                 
-                <!-- Center: Buy Diamonds & Exchange -->
+                <!-- Top Right: Buy Diamonds & Exchange -->
                 <div class="shop-section featured-section">
                     <h2 class="section-title">
                         <span class="title-icon">💎</span>
@@ -1764,23 +1880,55 @@ export class UIManager {
                                 </button>
                             </div>
                         </div>
-                        
-                        <h3 class="subsection-title">🪙 SPEND COINS</h3>
-                        <div class="exchange-options">
-                            <div class="exchange-item" data-exchange="reload_daily">
-                                <span class="exchange-icon">🔄</span>
-                                <span class="exchange-amount">Reload Daily Challenges</span>
-                                <button class="btn btn-exchange" data-cost="200" data-currency="coins">
-                                    <span class="currency-icon">🪙</span> 200
-                                </button>
                             </div>
                         </div>
+                        
+                <!-- Bottom Left: Collection Items -->
+                <div class="shop-section items-section">
+                    <h2 class="section-title">
+                        <span class="title-icon">⚔️</span>
+                        WEAPONS
+                    </h2>
+                    <div class="items-grid">
+                        ${weapons.map(w => this.buildItemCard(w, 'weapon', inventory.weapons.includes(w.id), coins, diamonds)).join('')}
+                            </div>
+
+                    <h2 class="section-title">
+                        <span class="title-icon">👕</span>
+                        CHARACTER SKINS
+                    </h2>
+                    <div class="items-grid">
+                        ${characterSkins.map(s => this.buildItemCard(s, 'skin', inventory.skins.includes(s.id), coins, diamonds)).join('')}
+                        </div>
+
+                    <h2 class="section-title">
+                        <span class="title-icon">🔫</span>
+                        GUN SKINS
+                    </h2>
+                    <div class="items-grid">
+                        ${gunSkins.map(s => this.buildItemCard(s, 'gunSkin', inventory.gunSkins.includes(s.id), coins, diamonds)).join('')}
                     </div>
                 </div>
                 
-                <!-- Right: Collection Preview -->
-                <div class="shop-section collection-section">
+                <!-- Bottom Right: Sidebar -->
+                <div class="shop-section sidebar-section">
                     <h2 class="section-title">
+                        <span class="title-icon">⚡</span>
+                        ABILITIES
+                    </h2>
+                    <div class="shop-notice-card">
+                        <p>Abilities are <strong>rewarded in Loot Crates</strong> and cannot be purchased directly.</p>
+                        <div class="ability-preview-grid">
+                            ${this.getAbilityDefinitions().slice(0, 6).map(a => `
+                                <div class="ability-preview-icon rarity-${a.rarity}" title="${a.name}">
+                                    ${a.icon}
+                                </div>
+                            `).join('')}
+                            <div class="ability-preview-more">...</div>
+                        </div>
+                    </div>
+
+                    <h2 class="section-title" style="margin-top: 20px;">
                         <span class="title-icon">📦</span>
                         DROP RATES
                     </h2>
@@ -1793,34 +1941,64 @@ export class UIManager {
                                 </div>
                                 <div class="drop-rate-bars">
                                     <div class="rate-bar">
-                                        <span class="rate-label rarity-standard">Standard</span>
+                                        <span class="rate-label rarity-standard">Std</span>
                                         <div class="rate-fill" style="width: ${crate.dropRates.standard * 100}%"></div>
-                                        <span class="rate-percent">${Math.round(crate.dropRates.standard * 100)}%</span>
                                     </div>
                                     <div class="rate-bar">
                                         <span class="rate-label rarity-rare">Rare</span>
                                         <div class="rate-fill" style="width: ${crate.dropRates.rare * 100}%"></div>
-                                        <span class="rate-percent">${Math.round(crate.dropRates.rare * 100)}%</span>
                                     </div>
                                     <div class="rate-bar">
                                         <span class="rate-label rarity-epic">Epic</span>
                                         <div class="rate-fill" style="width: ${crate.dropRates.epic * 100}%"></div>
-                                        <span class="rate-percent">${Math.round(crate.dropRates.epic * 100)}%</span>
-                                    </div>
-                                    <div class="rate-bar">
-                                        <span class="rate-label rarity-legendary">Legendary</span>
-                                        <div class="rate-fill" style="width: ${crate.dropRates.legendary * 100}%"></div>
-                                        <span class="rate-percent">${Math.round(crate.dropRates.legendary * 100)}%</span>
                                     </div>
                                     <div class="rate-bar ability-rate">
-                                        <span class="rate-label">⚡ Ability</span>
+                                        <span class="rate-label">⚡</span>
                                         <div class="rate-fill" style="width: ${crate.dropRates.abilityChance * 100}%"></div>
-                                        <span class="rate-percent">${Math.round(crate.dropRates.abilityChance * 100)}%</span>
                                     </div>
                                 </div>
                             </div>
                         `).join('')}
                     </div>
+                </div>
+            </div>
+        `;
+    }
+
+    buildItemCard(item, type, isOwned, coins, diamonds) {
+        const rarityInfo = this.getRarityInfo(item.rarity);
+        const canAffordCoins = item.coinPrice && coins >= item.coinPrice;
+        const canAffordDiamonds = item.diamondPrice && diamonds >= item.diamondPrice;
+
+        return `
+            <div class="item-card rarity-${item.rarity} ${isOwned ? 'owned' : ''}" data-item="${item.id}" data-type="${type}">
+                <div class="item-icon-wrapper">
+                    <span class="item-icon">${item.icon}</span>
+                    <span class="item-rarity-badge">${rarityInfo.name}</span>
+                </div>
+                <div class="item-info">
+                    <span class="item-name">${item.name}</span>
+                    <p class="item-desc">${item.desc}</p>
+                </div>
+                <div class="item-buy-actions">
+                    ${isOwned ? `
+                        <button class="btn btn-secondary btn-owned" disabled>OWNED</button>
+                    ` : `
+                        ${item.coinPrice ? `
+                            <button class="btn btn-buy-item ${!canAffordCoins ? 'disabled' : ''}" 
+                                    data-item="${item.id}" data-type="${type}" data-currency="coins" data-price="${item.coinPrice}"
+                                    ${!canAffordCoins ? 'disabled' : ''}>
+                                <span class="currency-icon">🪙</span> ${item.coinPrice.toLocaleString()}
+                            </button>
+                        ` : ''}
+                        ${item.diamondPrice ? `
+                            <button class="btn btn-buy-item ${!canAffordDiamonds ? 'disabled' : ''}" 
+                                    data-item="${item.id}" data-type="${type}" data-currency="diamonds" data-price="${item.diamondPrice}"
+                                    ${!canAffordDiamonds ? 'disabled' : ''}>
+                                <span class="currency-icon">💎</span> ${item.diamondPrice.toLocaleString()}
+                            </button>
+                        ` : ''}
+                    `}
                 </div>
             </div>
         `;
@@ -1909,6 +2087,17 @@ export class UIManager {
             btn.addEventListener('click', () => {
                 const crateId = btn.dataset.crate;
                 this.showPurchaseModal('crate-open', { crateId });
+            });
+        });
+
+        // Buy individual items (weapons, skins)
+        document.querySelectorAll('.btn-buy-item').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const itemId = btn.dataset.item;
+                const type = btn.dataset.type;
+                const currency = btn.dataset.currency;
+                const price = parseInt(btn.dataset.price);
+                this.buyItemDirect(itemId, type, currency, price);
             });
         });
         
@@ -2011,112 +2200,53 @@ export class UIManager {
     }
     
     // Legacy populateShop switch for backwards compatibility
-    populateShopLegacy() {
-        const grid = document.getElementById('shop-grid');
-        const creditsEl = document.getElementById('shop-credits');
-        if (!grid) return;
-        
-        const credits = this.getCredits();
-        if (creditsEl) creditsEl.textContent = credits;
-        
-        let items = [];
-        
-        switch (this.currentShopTab) {
-            case 'abilities':
-                // Abilities are NOT purchasable - only from loot crates
-                items = [];
-                grid.innerHTML = '<div class="shop-notice">Abilities can only be obtained from Loot Crates!</div>';
-                return;
-            case 'weapons':
-                // All weapons are unlocked by default
-                items = [];
-                grid.innerHTML = '<div class="shop-notice">All weapons are unlocked! Select from Loadout menu.</div>';
-                return;
-            case 'skins':
-                items = this.getSkinDefinitions().map(s => ({
-                    id: s.id,
-                    name: s.name,
-                    icon: s.icon,
-                    desc: s.desc,
-                    price: s.price,
-                    type: 'skin'
-                }));
-                break;
-            case 'crates':
-                items = this.getCrateDefinitions().map(c => ({
-                    id: c.id,
-                    name: c.name,
-                    icon: c.icon,
-                    desc: c.desc,
-                    price: c.price,
-                    type: 'crate'
-                }));
-                break;
-        }
-        
-        const owned = this.getOwnedItems();
-        
-        grid.innerHTML = items.map(item => {
-            const isOwned = owned[this.currentShopTab]?.includes(item.id);
-            const canAfford = credits >= item.price;
-            
-            return `
-                <div class="shop-item ${isOwned ? 'owned' : ''}" data-item="${item.id}" data-type="${item.type}">
-                    <span class="icon">${item.icon}</span>
-                    <span class="name">${item.name}</span>
-                    <span class="desc">${item.desc}</span>
-                    ${isOwned ? 
-                        '<button class="btn btn-secondary" disabled>OWNED</button>' :
-                        `<div class="price"><span>💎</span>${item.price}</div>
-                         <button class="btn btn-primary ${!canAfford ? 'disabled' : ''}" 
-                                 ${!canAfford ? 'disabled' : ''}>BUY</button>`
-                    }
-                </div>
-            `;
-        }).join('');
-        
-        // Add buy handlers
-        grid.querySelectorAll('.shop-item:not(.owned) .btn-primary').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const item = e.target.closest('.shop-item');
-                this.buyItem(item.dataset.item, item.dataset.type);
-            });
-        });
-    }
-    
-    buyItem(itemId, type) {
+    buyItemDirect(itemId, type, currency, price) {
+        const inventory = this.getInventory();
         const items = {
             ability: this.getAbilityDefinitions(),
             weapon: this.getWeaponDefinitions(),
             skin: this.getSkinDefinitions(),
+            gunSkin: this.getGunSkinDefinitions(),
             crate: this.getCrateDefinitions()
         };
         
         const item = items[type]?.find(i => i.id === itemId);
         if (!item) return;
         
-        const credits = this.getCredits();
-        if (credits < item.price) return;
-        
-        // Deduct credits
-        this.setCredits(credits - item.price);
-        
-        // Add to owned
-        const inventory = this.getInventory();
+        // Check if already owned
         const key = type === 'ability' ? 'abilities' : 
                     type === 'weapon' ? 'weapons' : 
-                    type === 'skin' ? 'skins' : 'crates';
+                    type === 'skin' ? 'skins' : 
+                    type === 'gunSkin' ? 'gunSkins' : 'crates';
         
-        if (!inventory[key]) inventory[key] = [];
-        
-        if (type === 'crate') {
-            // Open crate - give random item
-            this.openCrate(item);
-        } else {
-            inventory[key].push(itemId);
+        if (inventory[key]?.includes(itemId) && type !== 'crate') {
+            this.showNotification('You already own this item!', 'info');
+            return;
         }
         
-        this.saveInventory(inventory);
+        // Check if player has enough currency
+        let success = false;
+        if (currency === 'coins') {
+            success = this.spendCoins(price);
+        } else {
+            success = this.spendDiamonds(price);
+        }
+        
+        if (!success) {
+            this.showNotification(`Not enough ${currency}!`, 'error');
+            return;
+        }
+        
+        // Add to owned
+        if (type === 'crate') {
+            this.addCrateToInventory(itemId, 1);
+        } else {
+            if (!inventory[key]) inventory[key] = [];
+            inventory[key].push(itemId);
+            this.saveInventory(inventory);
+        }
+        
+        this.showNotification(`Purchased ${item.name}!`, 'success');
         this.populateShop();
     }
     
@@ -3419,69 +3549,81 @@ export class UIManager {
     getAbilityDefinitions() {
         // Abilities are ONLY obtainable through loot crates, not purchasable
         return [
+            // Standard (Starter)
             { id: 'doubleJump', name: 'Double Jump', icon: '⬆️', desc: 'Jump again mid-air', actionType: 'jump', rarity: 'standard', starter: true },
             { id: 'dash', name: 'Dash', icon: '💨', desc: 'Quick burst of speed', actionType: 'action', rarity: 'standard', starter: true },
+            // Rare
             { id: 'highJump', name: 'High Jump', icon: '🚀', desc: 'Jump extra high', actionType: 'jump', rarity: 'rare' },
             { id: 'slideBoost', name: 'Slide Boost', icon: '🛷', desc: 'Fast sliding maneuver', actionType: 'action', rarity: 'rare' },
             { id: 'wallClimb', name: 'Wall Climb', icon: '🧗', desc: 'Climb vertical surfaces', actionType: 'action', rarity: 'rare' },
+            { id: 'wallRide', name: 'Wall Ride', icon: '🛹', desc: 'Slide along walls horizontally', actionType: 'action', rarity: 'rare' },
+            { id: 'speedSurge', name: 'Speed Surge', icon: '⏩', desc: '2x speed for 4 seconds', actionType: 'action', rarity: 'rare' },
+            // Epic
             { id: 'grapple', name: 'Grapple', icon: '🪝', desc: 'Pull yourself to surfaces', actionType: 'action', rarity: 'epic' },
+            { id: 'grab', name: 'Grab', icon: '🤜', desc: 'Stun and grab nearby enemies', actionType: 'action', rarity: 'epic' },
             { id: 'shield', name: 'Shield', icon: '🛡️', desc: 'Temporary protection', actionType: 'action', rarity: 'epic' },
             { id: 'groundPound', name: 'Ground Pound', icon: '💥', desc: 'Slam down with force', actionType: 'action', rarity: 'epic' },
+            { id: 'blink', name: 'Blink', icon: '⚡', desc: 'Short-range teleport', actionType: 'action', rarity: 'epic' },
+            { id: 'decoy', name: 'Decoy', icon: '👥', desc: 'Spawn a hologram clone', actionType: 'action', rarity: 'epic' },
+            // Legendary
             { id: 'invisibility', name: 'Invisibility', icon: '👻', desc: 'Become invisible briefly', actionType: 'action', rarity: 'legendary' },
-            { id: 'trap', name: 'Trap', icon: '⚡', desc: 'Place damaging traps', actionType: 'action', rarity: 'legendary' }
+            { id: 'trap', name: 'Trap', icon: '⚡', desc: 'Place damaging traps', actionType: 'action', rarity: 'legendary' },
+            { id: 'timeRewind', name: 'Time Rewind', icon: '⏪', desc: 'Return to past position', actionType: 'action', rarity: 'legendary' },
+            { id: 'empBlast', name: 'EMP Blast', icon: '📡', desc: 'Disable enemy abilities', actionType: 'action', rarity: 'legendary' },
+            { id: 'gravityWell', name: 'Gravity Well', icon: '🕳️', desc: 'Pull enemies toward center', actionType: 'action', rarity: 'legendary' }
         ];
     }
     
     getWeaponDefinitions() {
-        // All weapons are unlocked by default for all players
+        // Weapons can be purchased or unlocked. Knife and Pistol are starters.
         return [
-            { id: 'knife', name: 'Combat Knife', icon: '🔪', desc: 'Silent and deadly melee' },
-            { id: 'pistol', name: 'Pistol', icon: '🔫', desc: 'Reliable sidearm' },
-            { id: 'smg', name: 'Vector SMG', icon: '🔫', desc: 'High fire rate' },
-            { id: 'assault', name: 'AR-15', icon: '🔫', desc: 'Balanced assault rifle' },
-            { id: 'shotgun', name: 'Striker', icon: '🔫', desc: 'Devastating close range' },
-            { id: 'sniper', name: 'Longshot', icon: '🎯', desc: 'One shot potential' },
-            { id: 'rocket', name: 'Havoc RPG', icon: '🚀', desc: 'Explosive damage' }
+            { id: 'knife', name: 'Combat Knife', icon: '🔪', desc: 'Silent and deadly melee', rarity: 'standard', starter: true },
+            { id: 'pistol', name: 'Pistol', icon: '🔫', desc: 'Reliable sidearm', rarity: 'standard', starter: true },
+            { id: 'smg', name: 'Vector SMG', icon: '🔫', desc: 'High fire rate', rarity: 'rare', coinPrice: 2500, diamondPrice: 125 },
+            { id: 'assault', name: 'AR-15', icon: '🔫', desc: 'Balanced assault rifle', rarity: 'rare', coinPrice: 3500, diamondPrice: 175 },
+            { id: 'shotgun', name: 'Striker', icon: '🔫', desc: 'Devastating close range', rarity: 'rare', coinPrice: 3000, diamondPrice: 150 },
+            { id: 'sniper', name: 'Longshot', icon: '🎯', desc: 'One shot potential', rarity: 'epic', coinPrice: 7500, diamondPrice: 375 },
+            { id: 'rocket', name: 'Havoc RPG', icon: '🚀', desc: 'Explosive damage', rarity: 'epic', coinPrice: 10000, diamondPrice: 500 }
         ];
     }
     
     getSkinDefinitions() {
-        // Character skins with rarity tiers
+        // Character skins with rarity tiers and prices
         return [
             // Standard (White)
-            { id: 'default', name: 'Default', icon: '👤', desc: 'Standard operative', rarity: 'standard', type: 'character' },
-            { id: 'tactical_grey', name: 'Tactical Grey', icon: '🔘', desc: 'Urban camo pattern', rarity: 'standard', type: 'character' },
-            { id: 'desert_sand', name: 'Desert Sand', icon: '🏜️', desc: 'Arid environment gear', rarity: 'standard', type: 'character' },
+            { id: 'default', name: 'Default', icon: '👤', desc: 'Standard operative', rarity: 'standard', type: 'character', starter: true },
+            { id: 'tactical_grey', name: 'Tactical Grey', icon: '🔘', desc: 'Urban camo pattern', rarity: 'standard', type: 'character', coinPrice: 1000, diamondPrice: 50 },
+            { id: 'desert_sand', name: 'Desert Sand', icon: '🏜️', desc: 'Arid environment gear', rarity: 'standard', type: 'character', coinPrice: 1000, diamondPrice: 50 },
             // Rare (Blue)
-            { id: 'neon_cyan', name: 'Neon Cyan', icon: '🔷', desc: 'Cyan glow effect', rarity: 'rare', type: 'character' },
-            { id: 'neon_magenta', name: 'Neon Magenta', icon: '💜', desc: 'Magenta glow effect', rarity: 'rare', type: 'character' },
-            { id: 'arctic_ops', name: 'Arctic Ops', icon: '❄️', desc: 'Winter specialist gear', rarity: 'rare', type: 'character' },
+            { id: 'neon_cyan', name: 'Neon Cyan', icon: '🔷', desc: 'Cyan glow effect', rarity: 'rare', type: 'character', coinPrice: 2500, diamondPrice: 125 },
+            { id: 'neon_magenta', name: 'Neon Magenta', icon: '💜', desc: 'Magenta glow effect', rarity: 'rare', type: 'character', coinPrice: 2500, diamondPrice: 125 },
+            { id: 'arctic_ops', name: 'Arctic Ops', icon: '❄️', desc: 'Winter specialist gear', rarity: 'rare', type: 'character', coinPrice: 2500, diamondPrice: 125 },
             // Epic (Purple)
-            { id: 'chrome', name: 'Chrome', icon: '💿', desc: 'Reflective chrome finish', rarity: 'epic', type: 'character' },
-            { id: 'inferno', name: 'Inferno', icon: '🔥', desc: 'Flame pattern skin', rarity: 'epic', type: 'character' },
-            { id: 'phantom', name: 'Phantom', icon: '👻', desc: 'Ghostly appearance', rarity: 'epic', type: 'character' },
+            { id: 'chrome', name: 'Chrome', icon: '💿', desc: 'Reflective chrome finish', rarity: 'epic', type: 'character', coinPrice: 7500, diamondPrice: 375 },
+            { id: 'inferno', name: 'Inferno', icon: '🔥', desc: 'Flame pattern skin', rarity: 'epic', type: 'character', coinPrice: 7500, diamondPrice: 375 },
+            { id: 'phantom', name: 'Phantom', icon: '👻', desc: 'Ghostly appearance', rarity: 'epic', type: 'character', coinPrice: 7500, diamondPrice: 375 },
             // Legendary (Orange/Gold)
-            { id: 'gold', name: 'Golden Elite', icon: '⭐', desc: 'Premium gold finish', rarity: 'legendary', type: 'character' },
-            { id: 'void', name: 'Void Walker', icon: '🌑', desc: 'Dark matter skin', rarity: 'legendary', type: 'character' },
-            { id: 'celestial', name: 'Celestial', icon: '✨', desc: 'Cosmic energy aura', rarity: 'legendary', type: 'character' }
+            { id: 'gold', name: 'Golden Elite', icon: '⭐', desc: 'Premium gold finish', rarity: 'legendary', type: 'character', coinPrice: 20000, diamondPrice: 1000 },
+            { id: 'void', name: 'Void Walker', icon: '🌑', desc: 'Dark matter skin', rarity: 'legendary', type: 'character', coinPrice: 20000, diamondPrice: 1000 },
+            { id: 'celestial', name: 'Celestial', icon: '✨', desc: 'Cosmic energy aura', rarity: 'legendary', type: 'character', coinPrice: 20000, diamondPrice: 1000 }
         ];
     }
     
     getGunSkinDefinitions() {
-        // Gun skins with rarity tiers
+        // Gun skins with rarity tiers and prices
         return [
             // Standard (White)
-            { id: 'gun_default', name: 'Factory New', icon: '🔫', desc: 'Standard issue', rarity: 'standard', type: 'gun' },
-            { id: 'gun_matte_black', name: 'Matte Black', icon: '⬛', desc: 'Sleek black finish', rarity: 'standard', type: 'gun' },
+            { id: 'gun_default', name: 'Factory New', icon: '🔫', desc: 'Standard issue', rarity: 'standard', type: 'gun', starter: true },
+            { id: 'gun_matte_black', name: 'Matte Black', icon: '⬛', desc: 'Sleek black finish', rarity: 'standard', type: 'gun', coinPrice: 800, diamondPrice: 40 },
             // Rare (Blue)
-            { id: 'gun_blue_steel', name: 'Blue Steel', icon: '🔹', desc: 'Polished blue metal', rarity: 'rare', type: 'gun' },
-            { id: 'gun_forest', name: 'Forest Camo', icon: '🌲', desc: 'Woodland pattern', rarity: 'rare', type: 'gun' },
+            { id: 'gun_blue_steel', name: 'Blue Steel', icon: '🔹', desc: 'Polished blue metal', rarity: 'rare', type: 'gun', coinPrice: 2000, diamondPrice: 100 },
+            { id: 'gun_forest', name: 'Forest Camo', icon: '🌲', desc: 'Woodland pattern', rarity: 'rare', type: 'gun', coinPrice: 2000, diamondPrice: 100 },
             // Epic (Purple)
-            { id: 'gun_plasma', name: 'Plasma Core', icon: '💫', desc: 'Energy weapon look', rarity: 'epic', type: 'gun' },
-            { id: 'gun_dragon', name: 'Dragon Scale', icon: '🐉', desc: 'Mythical pattern', rarity: 'epic', type: 'gun' },
+            { id: 'gun_plasma', name: 'Plasma Core', icon: '💫', desc: 'Energy weapon look', rarity: 'epic', type: 'gun', coinPrice: 6000, diamondPrice: 300 },
+            { id: 'gun_dragon', name: 'Dragon Scale', icon: '🐉', desc: 'Mythical pattern', rarity: 'epic', type: 'gun', coinPrice: 6000, diamondPrice: 300 },
             // Legendary (Orange/Gold)
-            { id: 'gun_gold', name: 'Pure Gold', icon: '🏆', desc: 'Solid gold plating', rarity: 'legendary', type: 'gun' },
-            { id: 'gun_aurora', name: 'Aurora', icon: '🌌', desc: 'Northern lights effect', rarity: 'legendary', type: 'gun' }
+            { id: 'gun_gold', name: 'Pure Gold', icon: '🏆', desc: 'Solid gold plating', rarity: 'legendary', type: 'gun', coinPrice: 15000, diamondPrice: 750 },
+            { id: 'gun_aurora', name: 'Aurora', icon: '🌌', desc: 'Northern lights effect', rarity: 'legendary', type: 'gun', coinPrice: 15000, diamondPrice: 750 }
         ];
     }
     
@@ -4173,7 +4315,7 @@ export class UIManager {
                 // Ensure all fields exist with defaults
                 return {
                     abilities: inv.abilities || ['doubleJump', 'dash'],
-                    weapons: inv.weapons || this.getWeaponDefinitions().map(w => w.id), // All weapons unlocked
+                    weapons: inv.weapons || this.getWeaponDefinitions().filter(w => w.starter).map(w => w.id),
                     skins: inv.skins || ['default'],
                     gunSkins: inv.gunSkins || ['gun_default'],
                     crates: inv.crates || [],
@@ -4186,7 +4328,7 @@ export class UIManager {
         }
         return {
             abilities: ['doubleJump', 'dash'], // Starter abilities
-            weapons: this.getWeaponDefinitions().map(w => w.id), // All weapons unlocked by default
+            weapons: this.getWeaponDefinitions().filter(w => w.starter).map(w => w.id),
             skins: ['default'],
             gunSkins: ['gun_default'],
             crates: [],

@@ -22,30 +22,9 @@ class CameraController {
         this.aimTransitionSpeed = 10;
         this.dashTransitionSpeed = 15; // Fast transition for dash
         
-        // Cover/peek state
-        this.peekOffset = { x: 0, y: 0, z: 0 };
-        this.targetPeekOffset = { x: 0, y: 0, z: 0 };
-        this.peekTransitionSpeed = 12;
-        
         // Store pivot point for projectile aiming
         this.aimPivot = new this.THREE.Vector3();
         this.aimDirection = new this.THREE.Vector3();
-    }
-    
-    /**
-     * Set the peek offset for cover system
-     */
-    setPeekOffset(offset) {
-        this.targetPeekOffset.x = offset.x || 0;
-        this.targetPeekOffset.y = offset.y || 0;
-        this.targetPeekOffset.z = offset.z || 0;
-    }
-    
-    /**
-     * Reset peek offset when exiting cover
-     */
-    resetPeekOffset() {
-        this.targetPeekOffset = { x: 0, y: 0, z: 0 };
     }
     
     startADS() {
@@ -79,14 +58,6 @@ class CameraController {
             this.stopDash();
         }
         
-        // Update peek offset from game's cover system
-        if (this.game.isInCover && this.game.isPeeking) {
-            const peekOffset = this.game.getCoverPeekOffset ? this.game.getCoverPeekOffset() : { x: 0, y: 0, z: 0 };
-            this.setPeekOffset(peekOffset);
-        } else {
-            this.resetPeekOffset();
-        }
-        
         // Determine target offset based on state priority: Dash > ADS > Normal
         let targetOffset;
         let transitionSpeed;
@@ -108,12 +79,6 @@ class CameraController {
         this.currentOffset.y += (targetOffset.y - this.currentOffset.y) * lerpSpeed;
         this.currentOffset.z += (targetOffset.z - this.currentOffset.z) * lerpSpeed;
         
-        // Smooth transition for peek offset
-        const peekLerpSpeed = this.peekTransitionSpeed * (delta || 0.016);
-        this.peekOffset.x += (this.targetPeekOffset.x - this.peekOffset.x) * peekLerpSpeed;
-        this.peekOffset.y += (this.targetPeekOffset.y - this.peekOffset.y) * peekLerpSpeed;
-        this.peekOffset.z += (this.targetPeekOffset.z - this.peekOffset.z) * peekLerpSpeed;
-        
         // FOV transition (skip if game is handling dash FOV)
         if (!this.isDashing) {
             const currentFOV = camera.fov;
@@ -134,10 +99,9 @@ class CameraController {
         const shoulderRightX = Math.cos(bodyYaw);
         const shoulderRightZ = -Math.sin(bodyYaw);
         
-        // Apply peek offset for cover system
-        let pivotX = player.x + shoulderRightX * shoulderOffsetRight + this.peekOffset.x;
-        let pivotY = player.y + shoulderHeight + this.peekOffset.y;
-        let pivotZ = player.z + shoulderRightZ * shoulderOffsetRight + this.peekOffset.z;
+        let pivotX = player.x + shoulderRightX * shoulderOffsetRight;
+        let pivotY = player.y + shoulderHeight;
+        let pivotZ = player.z + shoulderRightZ * shoulderOffsetRight;
         
         // Store the aim pivot for projectile system to use
         this.aimPivot.set(pivotX, pivotY, pivotZ);
@@ -192,9 +156,12 @@ class CameraController {
         // With up vector set to Y-axis, lookAt will rotate around Y for left/right
         camera.lookAt(pivotX, pivotY, pivotZ);
         
-        // Calculate aim direction (from pivot forward, in the direction player faces)
-        // This is the direction the crosshair is pointing (through the pivot)
-        this.aimDirection.set(-sinY, 0, -cosY).normalize();
+        // Calculate aim direction (from camera through the pivot point)
+        // This vector represents where the crosshair is pointing in 3D space
+        const lookDirX = -sinY * cosP;
+        const lookDirY = -(heightOffset / cameraDistance + sinP);
+        const lookDirZ = -cosY * cosP;
+        this.aimDirection.set(lookDirX, lookDirY, lookDirZ).normalize();
         
         // Update player mesh - Y-axis rotation follows camera yaw exactly
         if (playerMesh) {

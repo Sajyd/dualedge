@@ -55,11 +55,47 @@ class AbilitySystem {
         
         // Placed objects (traps, etc)
         this.placedObjects = [];
+        
+        // Current ability animation action
+        this.currentAbilityAnimation = null;
     }
     
     setAbilities(slot1, slot2) {
         this.abilities.slot1 = slot1;
         this.abilities.slot2 = slot2;
+    }
+    
+    /**
+     * Play a custom ability animation if available
+     * @param {string} abilityName - The ability name (e.g., 'dash', 'shield')
+     */
+    playAbilityAnimation(abilityName) {
+        if (!this.game.customAnimationLoader || !this.game.playerMesh || !this.game.animationMixer) {
+            return;
+        }
+        
+        // Stop any current ability animation
+        if (this.currentAbilityAnimation) {
+            this.currentAbilityAnimation.fadeOut(0.1);
+            this.currentAbilityAnimation = null;
+        }
+        
+        // Try to play the ability animation
+        this.currentAbilityAnimation = this.game.customAnimationLoader.playActionAnimation(
+            abilityName,
+            this.game.playerMesh,
+            this.game.animationMixer,
+            {
+                speed: 1,
+                fadeIn: 0.1,
+                fadeOut: 0.2,
+                loop: false
+            }
+        );
+        
+        if (this.currentAbilityAnimation) {
+            console.log(`🎬 Playing ${abilityName} animation`);
+        }
     }
     
     useAbility(slot) {
@@ -110,6 +146,9 @@ class AbilitySystem {
     
     // Individual ability implementations
     activateDash() {
+        // Play custom dash animation if available
+        this.playAbilityAnimation('dash');
+        
         const controller = this.game.playerController;
         const dashDistance = 10;
         const dashDuration = 0.2;
@@ -182,6 +221,9 @@ class AbilitySystem {
     }
     
     activateGrapple() {
+        // Play custom grapple animation if available
+        this.playAbilityAnimation('grapple');
+        
         const controller = this.game.playerController;
         const camera = this.game.camera;
         
@@ -207,6 +249,9 @@ class AbilitySystem {
     }
     
     activateHighJump() {
+        // Play custom highJump animation if available
+        this.playAbilityAnimation('highJump');
+        
         const controller = this.game.playerController;
         if (controller.isGrounded) {
             controller.velocity.y = controller.jumpForce * 2;
@@ -217,6 +262,9 @@ class AbilitySystem {
     }
     
     activateGroundPound() {
+        // Play custom groundPound animation if available
+        this.playAbilityAnimation('groundPound');
+        
         const controller = this.game.playerController;
         if (!controller.isGrounded) {
             this.states.groundPound = {
@@ -229,6 +277,9 @@ class AbilitySystem {
     }
     
     activateShield() {
+        // Play custom shield animation if available
+        this.playAbilityAnimation('shield');
+        
         this.states.shield = {
             active: true,
             duration: 3,
@@ -241,6 +292,9 @@ class AbilitySystem {
     }
     
     activateInvisibility() {
+        // Play custom invisibility animation if available
+        this.playAbilityAnimation('invisibility');
+        
         this.states.invisibility = {
             active: true,
             duration: 5,
@@ -261,6 +315,9 @@ class AbilitySystem {
     }
     
     activateTrap() {
+        // Play custom trap animation if available
+        this.playAbilityAnimation('trap');
+        
         const player = this.game.player;
         const trap = {
             position: new this.THREE.Vector3(player.x, player.y, player.z),
@@ -292,6 +349,9 @@ class AbilitySystem {
     }
     
     activateGrab() {
+        // Play custom grab animation if available
+        this.playAbilityAnimation('grab');
+        
         // Check for nearby enemy players
         const player = this.game.player;
         

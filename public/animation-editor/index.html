@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DUALEDGE - Animation Editor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+    <!-- Password Login Screen -->
+    <div id="login-screen" class="screen active">
+        <div class="login-container">
+            <div class="login-header">
+                <div class="logo">
+                    <span class="logo-dual">DUAL</span><span class="logo-edge">EDGE</span>
+                </div>
+                <h1 class="editor-title">ANIMATION EDITOR</h1>
+                <p class="editor-subtitle">Skeletal Animation Tool v1.0</p>
+            </div>
+            <form class="login-form" id="login-form">
+                <div class="input-group">
+                    <label for="password">ACCESS CODE</label>
+                    <input type="password" id="password" placeholder="Enter password" autocomplete="off">
+                </div>
+                <button type="submit" class="btn-login">
+                    <span class="btn-text">ENTER EDITOR</span>
+                    <span class="btn-icon">→</span>
+                </button>
+                <p class="login-error hidden" id="login-error">Invalid access code</p>
+            </form>
+            <div class="login-footer">
+                <span class="hint">Authorized personnel only</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Editor Screen -->
+    <div id="editor-screen" class="screen">
+        <!-- 3D Canvas -->
+        <canvas id="editor-canvas"></canvas>
+        
+        <!-- Top Toolbar -->
+        <div class="toolbar-top">
+            <div class="toolbar-left">
+                <button class="toolbar-btn" id="btn-new" title="New Animation (Ctrl+N)">
+                    <span class="icon">📄</span>
+                    <span class="label">New</span>
+                </button>
+                <button class="toolbar-btn" id="btn-load" title="Load Animation (Ctrl+O)">
+                    <span class="icon">📂</span>
+                    <span class="label">Load</span>
+                </button>
+                <button class="toolbar-btn" id="btn-save" title="Save Animation (Ctrl+S)">
+                    <span class="icon">💾</span>
+                    <span class="label">Save</span>
+                </button>
+                <div class="toolbar-divider"></div>
+                <button class="toolbar-btn" id="btn-undo" title="Undo (Ctrl+Z)">
+                    <span class="icon">↩️</span>
+                </button>
+                <button class="toolbar-btn" id="btn-redo" title="Redo (Ctrl+Y)">
+                    <span class="icon">↪️</span>
+                </button>
+            </div>
+            <div class="toolbar-center">
+                <input type="text" id="animation-name" class="animation-name-input" placeholder="Untitled Animation" maxlength="40">
+            </div>
+            <div class="toolbar-right">
+                <button class="toolbar-btn" id="btn-play" title="Play Animation (Space)">
+                    <span class="icon">▶️</span>
+                    <span class="label">Play</span>
+                </button>
+                <button class="toolbar-btn" id="btn-stop" title="Stop Animation">
+                    <span class="icon">⏹️</span>
+                    <span class="label">Stop</span>
+                </button>
+                <button class="toolbar-btn" id="btn-export" title="Export Animation">
+                    <span class="icon">📤</span>
+                    <span class="label">Export</span>
+                </button>
+                <button class="toolbar-btn active" id="btn-grid" title="Toggle Grid">
+                    <span class="icon">⊞</span>
+                </button>
+            </div>
+        </div>
+        
+        <!-- Transform Tools -->
+        <div class="transform-toolbar">
+            <button class="transform-btn" id="tool-select" title="Select Bone (V)">
+                <span class="icon">◇</span>
+            </button>
+            <button class="transform-btn active" id="tool-rotate" title="Rotate (R)">
+                <span class="icon">↻</span>
+            </button>
+            <button class="transform-btn" id="tool-translate" title="Translate (T)">
+                <span class="icon">✥</span>
+            </button>
+            <button class="transform-btn" id="tool-scale" title="Scale (S)">
+                <span class="icon">⤢</span>
+            </button>
+            <div class="toolbar-divider-vertical"></div>
+            <button class="transform-btn" id="btn-bone-view" title="Toggle Bone View (B)">
+                <span class="icon">🦴</span>
+            </button>
+            <button class="transform-btn active" id="btn-toggle-gun" title="Toggle Gun Prop (G)">
+                <span class="icon">🔫</span>
+            </button>
+        </div>
+        
+        <!-- Left Panel - Bone Hierarchy -->
+        <div class="panel-left">
+            <div class="panel-header">
+                <h3>SKELETON</h3>
+                <button class="panel-collapse" id="collapse-left">◀</button>
+            </div>
+            
+            <div class="panel-section">
+                <h4>Bone Hierarchy</h4>
+                <div class="bone-tree" id="bone-tree">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+            
+            <div class="panel-section">
+                <h4>Quick Select</h4>
+                <div class="quick-bones">
+                    <button class="quick-bone" data-bone="Hips">Hips</button>
+                    <button class="quick-bone" data-bone="Spine">Spine</button>
+                    <button class="quick-bone" data-bone="Head">Head</button>
+                    <button class="quick-bone" data-bone="LeftArm">L.Arm</button>
+                    <button class="quick-bone" data-bone="RightArm">R.Arm</button>
+                    <button class="quick-bone" data-bone="LeftForeArm">L.ForeArm</button>
+                    <button class="quick-bone" data-bone="RightForeArm">R.ForeArm</button>
+                    <button class="quick-bone" data-bone="LeftHand">L.Hand</button>
+                    <button class="quick-bone" data-bone="RightHand">R.Hand</button>
+                    <button class="quick-bone" data-bone="LeftUpLeg">L.Leg</button>
+                    <button class="quick-bone" data-bone="RightUpLeg">R.Leg</button>
+                    <button class="quick-bone" data-bone="LeftLeg">L.Shin</button>
+                    <button class="quick-bone" data-bone="RightLeg">R.Shin</button>
+                    <button class="quick-bone" data-bone="LeftFoot">L.Foot</button>
+                    <button class="quick-bone" data-bone="RightFoot">R.Foot</button>
+                </div>
+            </div>
+            
+            <!-- Gun Prop Section -->
+            <div class="panel-section gun-section">
+                <h4>🔫 Gun Prop</h4>
+                <div class="gun-controls">
+                    <button class="action-btn gun-btn" id="btn-select-gun">Select Gun</button>
+                    <button class="action-btn gun-btn" id="btn-add-gun-keyframe">Add Gun Keyframe</button>
+                </div>
+                <div class="property-row">
+                    <label>Attach to:</label>
+                    <select id="gun-attach-bone" class="gun-attach-select">
+                        <option value="RightHand">Right Hand</option>
+                        <option value="LeftHand">Left Hand</option>
+                        <option value="Spine">Spine (Back)</option>
+                        <option value="RightForeArm">Right Forearm</option>
+                        <option value="LeftForeArm">Left Forearm</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Right Panel - Properties & Keyframes -->
+        <div class="panel-right">
+            <div class="panel-header">
+                <h3>PROPERTIES</h3>
+                <button class="panel-collapse" id="collapse-right">▶</button>
+            </div>
+            
+            <!-- No Selection -->
+            <div class="properties-empty" id="properties-empty">
+                <p>Select a bone to edit its rotation</p>
+            </div>
+            
+            <!-- Bone Properties -->
+            <div class="properties-content hidden" id="properties-content">
+                <!-- Bone Info -->
+                <div class="property-group">
+                    <h4>Selected Bone</h4>
+                    <div class="property-row">
+                        <label>Name</label>
+                        <span class="prop-value" id="bone-name">-</span>
+                    </div>
+                </div>
+                
+                <!-- Position -->
+                <div class="property-group">
+                    <h4>Position</h4>
+                    <div class="property-row vector3">
+                        <div class="vector-inputs">
+                            <div class="vector-input">
+                                <span class="axis x">X</span>
+                                <input type="number" id="pos-x" step="0.01" value="0">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis y">Y</span>
+                                <input type="number" id="pos-y" step="0.01" value="0">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis z">Z</span>
+                                <input type="number" id="pos-z" step="0.01" value="0">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Rotation -->
+                <div class="property-group">
+                    <h4>Rotation (Euler)</h4>
+                    <div class="property-row vector3">
+                        <div class="vector-inputs">
+                            <div class="vector-input">
+                                <span class="axis x">X</span>
+                                <input type="number" id="rot-x" step="0.01" value="0">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis y">Y</span>
+                                <input type="number" id="rot-y" step="0.01" value="0">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis z">Z</span>
+                                <input type="number" id="rot-z" step="0.01" value="0">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="rotation-sliders">
+                        <div class="slider-row">
+                            <label>X</label>
+                            <input type="range" id="slider-x" min="-3.14" max="3.14" step="0.01" value="0">
+                        </div>
+                        <div class="slider-row">
+                            <label>Y</label>
+                            <input type="range" id="slider-y" min="-3.14" max="3.14" step="0.01" value="0">
+                        </div>
+                        <div class="slider-row">
+                            <label>Z</label>
+                            <input type="range" id="slider-z" min="-3.14" max="3.14" step="0.01" value="0">
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Scale -->
+                <div class="property-group">
+                    <h4>Scale</h4>
+                    <div class="property-row vector3">
+                        <div class="vector-inputs">
+                            <div class="vector-input">
+                                <span class="axis x">X</span>
+                                <input type="number" id="scale-x" step="0.01" value="1" min="0.01">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis y">Y</span>
+                                <input type="number" id="scale-y" step="0.01" value="1" min="0.01">
+                            </div>
+                            <div class="vector-input">
+                                <span class="axis z">Z</span>
+                                <input type="number" id="scale-z" step="0.01" value="1" min="0.01">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Keyframe Actions -->
+                <div class="property-group">
+                    <h4>Keyframe</h4>
+                    <div class="keyframe-actions">
+                        <button class="btn-action btn-primary-action" id="btn-add-keyframe">
+                            <span>🔑</span> Add Keyframe
+                        </button>
+                        <button class="btn-action" id="btn-copy-pose">
+                            <span>📋</span> Copy Pose
+                        </button>
+                        <button class="btn-action" id="btn-paste-pose">
+                            <span>📄</span> Paste Pose
+                        </button>
+                        <button class="btn-action" id="btn-mirror-pose">
+                            <span>🔄</span> Mirror L↔R
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Reset -->
+                <div class="property-group">
+                    <h4>Actions</h4>
+                    <div class="action-buttons">
+                        <button class="btn-action" id="btn-reset-bone">
+                            <span>↺</span> Reset Bone
+                        </button>
+                        <button class="btn-action btn-danger" id="btn-reset-pose">
+                            <span>🗑</span> Reset All
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Bottom Panel - Timeline -->
+        <div class="panel-bottom">
+            <div class="timeline-container">
+                <div class="timeline-header">
+                    <div class="timeline-controls">
+                        <button class="timeline-btn" id="btn-prev-frame" title="Previous Frame">⏮</button>
+                        <button class="timeline-btn" id="btn-play-timeline" title="Play/Pause">▶</button>
+                        <button class="timeline-btn" id="btn-next-frame" title="Next Frame">⏭</button>
+                        <span class="frame-display">
+                            <input type="number" id="current-frame" value="0" min="0" max="100">
+                            <span>/</span>
+                            <input type="number" id="total-frames" value="30" min="1" max="300">
+                        </span>
+                    </div>
+                    <div class="timeline-settings">
+                        <label>Frames:</label>
+                        <input type="number" id="total-frames-setting" value="30" min="1" max="600" class="frames-input" title="Total animation frames">
+                        <label>FPS:</label>
+                        <select id="animation-fps">
+                            <option value="12">12</option>
+                            <option value="24" selected>24</option>
+                            <option value="30">30</option>
+                            <option value="60">60</option>
+                        </select>
+                        <label>Loop:</label>
+                        <input type="checkbox" id="animation-loop" checked>
+                    </div>
+                </div>
+                <div class="timeline-track-container">
+                    <div class="timeline-ruler" id="timeline-ruler">
+                        <!-- Frame numbers -->
+                    </div>
+                    <div class="timeline-tracks" id="timeline-tracks">
+                        <!-- Keyframe markers -->
+                    </div>
+                    <div class="timeline-playhead" id="timeline-playhead"></div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Animation Assignments Panel (Collapsible) -->
+        <div class="assignments-panel collapsed" id="assignments-panel">
+            <div class="assignments-header">
+                <h4>ANIMATION BINDINGS</h4>
+                <button class="assignments-toggle" id="assignments-toggle">▶</button>
+            </div>
+            <div class="assignments-content">
+                <div class="assignment-section">
+                    <h5>Movement Actions</h5>
+                    <div class="assignment-grid">
+                        <div class="assignment-item">
+                            <span class="assignment-label">Idle</span>
+                            <select class="assignment-select" data-action="idle">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Walk</span>
+                            <select class="assignment-select" data-action="walk">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Run</span>
+                            <select class="assignment-select" data-action="run">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Jump</span>
+                            <select class="assignment-select" data-action="jump">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Crouch</span>
+                            <select class="assignment-select" data-action="crouch">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="assignment-section">
+                    <h5>Ability Animations</h5>
+                    <div class="assignment-grid">
+                        <div class="assignment-item">
+                            <span class="assignment-label">Dash</span>
+                            <select class="assignment-select" data-action="dash">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Grapple</span>
+                            <select class="assignment-select" data-action="grapple">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Shield</span>
+                            <select class="assignment-select" data-action="shield">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Ground Pound</span>
+                            <select class="assignment-select" data-action="groundPound">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">High Jump</span>
+                            <select class="assignment-select" data-action="highJump">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Invisibility</span>
+                            <select class="assignment-select" data-action="invisibility">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Trap</span>
+                            <select class="assignment-select" data-action="trap">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Grab</span>
+                            <select class="assignment-select" data-action="grab">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="assignment-section">
+                    <h5>Combat Actions</h5>
+                    <div class="assignment-grid">
+                        <div class="assignment-item">
+                            <span class="assignment-label">Attack</span>
+                            <select class="assignment-select" data-action="attack">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Reload</span>
+                            <select class="assignment-select" data-action="reload">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Hit React</span>
+                            <select class="assignment-select" data-action="hitReact">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                        <div class="assignment-item">
+                            <span class="assignment-label">Death</span>
+                            <select class="assignment-select" data-action="death">
+                                <option value="">-- None --</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="assignment-actions">
+                    <button class="btn-primary" id="btn-save-bindings">💾 Save Bindings</button>
+                    <button class="btn-secondary" id="btn-export-bindings">📤 Export Bindings</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modals -->
+    <!-- Save Modal -->
+    <div class="modal-overlay hidden" id="save-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Save Animation</h3>
+                <button class="modal-close" data-close="save-modal">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="input-group">
+                    <label>Animation Name</label>
+                    <input type="text" id="save-animation-name" placeholder="Enter animation name">
+                </div>
+                <div class="input-group">
+                    <label>Animation ID</label>
+                    <input type="text" id="save-animation-id" placeholder="unique_animation_id">
+                    <span class="input-hint">Lowercase, no spaces (auto-generated)</span>
+                </div>
+                <div class="input-group">
+                    <label>Description</label>
+                    <textarea id="save-description" placeholder="Describe this animation..."></textarea>
+                </div>
+                <div class="input-group">
+                    <label>Category</label>
+                    <select id="save-category">
+                        <option value="movement">Movement</option>
+                        <option value="ability">Ability</option>
+                        <option value="combat">Combat</option>
+                        <option value="emote">Emote</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" data-close="save-modal">Cancel</button>
+                <button class="btn-primary" id="btn-confirm-save">Save Animation</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Load Modal -->
+    <div class="modal-overlay hidden" id="load-modal">
+        <div class="modal modal-large">
+            <div class="modal-header">
+                <h3>Load Animation</h3>
+                <button class="modal-close" data-close="load-modal">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="animation-filter">
+                    <button class="filter-btn active" data-filter="all">All</button>
+                    <button class="filter-btn" data-filter="movement">Movement</button>
+                    <button class="filter-btn" data-filter="ability">Ability</button>
+                    <button class="filter-btn" data-filter="combat">Combat</button>
+                    <button class="filter-btn" data-filter="emote">Emote</button>
+                </div>
+                <div class="animation-grid" id="animation-list">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" data-close="load-modal">Cancel</button>
+                <input type="file" id="import-animation" accept=".json" hidden>
+                <button class="btn-secondary" id="btn-import-animation">📥 Import from File</button>
+                <button class="btn-primary" id="btn-load-selected" disabled>Load Selected</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Export Modal -->
+    <div class="modal-overlay hidden" id="export-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Export Animation</h3>
+                <button class="modal-close" data-close="export-modal">✕</button>
+            </div>
+            <div class="modal-body">
+                <p>Export your animation as a JSON file for backup or use in the game.</p>
+                <div class="input-group">
+                    <label>File Name</label>
+                    <input type="text" id="export-filename" placeholder="animation_name">
+                </div>
+                <div class="export-options">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="export-optimized" checked>
+                        Optimize keyframes (remove redundant data)
+                    </label>
+                    <label class="checkbox-label highlight">
+                        <input type="checkbox" id="export-add-to-game" checked>
+                        <span class="checkbox-text">
+                            <strong>Add to game animations</strong>
+                            <small>Animation will be available in-game</small>
+                        </span>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" data-close="export-modal">Cancel</button>
+                <button class="btn-primary" id="btn-confirm-export">Export & Download</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Context Menu -->
+    <div class="context-menu hidden" id="context-menu">
+        <button class="context-item" data-action="add-keyframe">🔑 Add Keyframe</button>
+        <button class="context-item" data-action="delete-keyframe">🗑 Delete Keyframe</button>
+        <div class="context-divider"></div>
+        <button class="context-item" data-action="copy">📋 Copy Bone Rotation</button>
+        <button class="context-item" data-action="paste">📄 Paste Rotation</button>
+        <div class="context-divider"></div>
+        <button class="context-item" data-action="reset">↺ Reset to Default</button>
+    </div>
+    
+    <!-- Toast Notifications -->
+    <div class="toast-container" id="toast-container"></div>
+    
+    <!-- Scripts -->
+    <script src="https://unpkg.com/three@0.159.0/build/three.min.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.159.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.159.0/examples/jsm/"
+        }
+    }
+    </script>
+    <script type="module" src="editor.js"></script>
+</body>
+</html>
+

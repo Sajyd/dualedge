@@ -157,6 +157,35 @@ io.on('connection', (socket) => {
         socket.emit('playerRank', rank);
     });
     
+    // Get list of active games with free slots
+    socket.on('getActiveGames', () => {
+        const games = matchmaking.getActiveGames();
+        socket.emit('activeGamesList', { games });
+    });
+    
+    // Join a specific active game
+    socket.on('joinActiveGame', (data) => {
+        const { roomId, playerName } = data;
+        const result = matchmaking.joinActiveGame(socket.id, roomId, playerName);
+        
+        if (result.success) {
+            // Emit matchFound to trigger the same join flow as matchmaking
+            socket.emit('matchFound', {
+                roomId: result.roomId,
+                gameMode: result.gameMode,
+                mapId: result.mapId,
+                mapName: result.mapName,
+                team: result.team,
+                inProgress: result.inProgress,
+                playerCount: result.playerCount,
+                players: [],
+                countdown: 0
+            });
+        } else {
+            socket.emit('joinActiveGameError', { message: result.message });
+        }
+    });
+    
     // Join matched game
     socket.on('joinMatch', (data) => {
         const { roomId, playerName, team, userId } = data;

@@ -38,7 +38,8 @@ class MatchmakingSystem {
             rankExpansion: 50,     // Expand range every X seconds
             maxRankRange: 1000,    // Maximum rank range
             queueTimeout: 120,     // Max queue time in seconds
-            matchmakingInterval: 2000  // Check for matches every 2 seconds
+            matchmakingInterval: 2000,  // Check for matches every 2 seconds
+            soloStartTimeout: 15   // Start game alone after 15 seconds if no players found
         };
         
         // Rank tiers
@@ -271,6 +272,7 @@ class MatchmakingSystem {
         
         const minPlayers = this.settings.minPlayers[mode];
         const maxPlayers = this.settings.maxPlayers[mode];
+        const now = Date.now();
         
         // Sort by queue time (oldest first)
         queue.sort((a, b) => a.queueTime - b.queueTime);
@@ -316,8 +318,11 @@ class MatchmakingSystem {
             usedIndices.push(i);
         }
         
-        // Check if we have enough players
-        if (matchPlayers.length >= minPlayers) {
+        // Check if we have enough players OR if solo player has been waiting long enough
+        const shouldStartMatch = matchPlayers.length >= minPlayers || 
+            (matchPlayers.length >= 1 && this.shouldStartSoloMatch(queue, usedIndices));
+        
+        if (shouldStartMatch) {
             // Remove matched entries from queue (in reverse order to maintain indices)
             for (let i = usedIndices.length - 1; i >= 0; i--) {
                 queue.splice(usedIndices[i], 1);
@@ -326,6 +331,28 @@ class MatchmakingSystem {
             // Create the match
             this.createMatch(mode, matchPlayers);
         }
+    }
+    
+    /**
+     * Check if we should start a match with fewer than minimum players
+     * This happens when a player has been waiting for too long
+     */
+    shouldStartSoloMatch(queue, usedIndices) {
+        if (usedIndices.length === 0) return false;
+        
+        const now = Date.now();
+        const soloTimeout = this.settings.soloStartTimeout * 1000;
+        
+        // Check if the oldest player in the match candidates has waited long enough
+        const oldestEntry = queue[usedIndices[0]];
+        const waitTime = now - oldestEntry.queueTime;
+        
+        if (waitTime >= soloTimeout) {
+            console.log(`⏰ Solo start triggered: Player ${oldestEntry.leaderName} waited ${Math.floor(waitTime/1000)}s`);
+            return true;
+        }
+        
+        return false;
     }
     
     /**
@@ -593,6 +620,88 @@ class MatchmakingSystem {
             };
         }
         return stats;
+    }
+    
+    /**
+     * Get list of active games with free slots that can be joined
+     */
+    getActiveGames() {
+        const games = [];
+        
+        for (const [matchId, room] of this.activeMatches) {
+            // Skip ended matches
+            if (room.status === 'ended') continue;
+            
+            const currentPlayers = room.getPlayerCount ? room.getPlayerCount() : 
+                (room.players ? room.players.size : 0);
+            const maxPlayers = this.settings.maxPlayers[room.gameMode] || 12;
+            const freeSlots = maxPlayers - currentPlayers;
+            
+            // Only include games with free slots
+            if (freeSlots > 0) {
+                games.push({
+                    roomId: matchId,
+                    gameMode: room.gameMode,
+                    gameModeName: room.gameModeConfig?.name || room.gameMode.toUpperCase(),
+                    gameModeIcon: room.gameModeConfig?.icon || '⚔️',
+                    mapId: room.currentMapId || room.mapId,
+                    mapName: room.getMapName ? room.getMapName() : (room.currentMapId || 'Unknown'),
+                    currentPlayers: currentPlayers,
+                    maxPlayers: maxPlayers,
+                    freeSlots: freeSlots,
+                    status: room.status,
+                    averageRank: room.getAverageRank ? room.getAverageRank() : 1000
+                });
+            }
+        }
+        
+        // Sort by number of players (more populated games first)
+        games.sort((a, b) => b.currentPlayers - a.currentPlayers);
+        
+        return games;
+    }
+    
+    /**
+     * Attempt to join a specific active game
+     */
+    joinActiveGame(socketId, roomId, playerName) {
+        const room = this.activeMatches.get(roomId);
+        
+        if (!room) {
+            return { success: false, message: 'Game not found' };
+        }
+        
+        if (room.status === 'ended') {
+            return { success: false, message: 'Game has ended' };
+        }
+        
+        const currentPlayers = room.getPlayerCount ? room.getPlayerCount() : 
+            (room.players ? room.players.size : 0);
+        const maxPlayers = this.settings.maxPlayers[room.gameMode] || 12;
+        
+        if (currentPlayers >= maxPlayers) {
+            return { success: false, message: 'Game is full' };
+        }
+        
+        // Determine team for team-based modes
+        let team = null;
+        if (room.gameMode !== 'ffa' && room.getTeamCounts) {
+            const counts = room.getTeamCounts();
+            team = (counts.spies || 0) <= (counts.mercs || 0) ? 'spy' : 'merc';
+        }
+        
+        console.log(`🎮 ${playerName} joining active game ${roomId} via browse`);
+        
+        return {
+            success: true,
+            roomId: roomId,
+            gameMode: room.gameMode,
+            mapId: room.currentMapId || room.mapId,
+            mapName: room.getMapName ? room.getMapName() : (room.currentMapId || 'Unknown'),
+            team: team,
+            inProgress: room.status === 'playing',
+            playerCount: currentPlayers
+        };
     }
 }
 

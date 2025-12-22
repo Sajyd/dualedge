@@ -4,6 +4,7 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { SkeletonIdleAnimation } from './SkeletonIdleAnimation.js';
+import { CustomAnimationLoader } from './CustomAnimationLoader.js';
 
 export class Game {
     constructor(app, canvas) {
@@ -52,6 +53,7 @@ export class Game {
         this.gravity = -30;
         this.jumpForce = 12;
         this.isGrounded = true;
+        this.jumps = 0; // Current jump count (0 = grounded, 1 = first jump, 2 = double jump)
         this.groundY = 0;
         this.isCrouching = false;
         this.standingHeight = 1.8;
@@ -65,14 +67,32 @@ export class Game {
             dash: null,
             grapple: null,
             shield: null,
-            invisibility: null
+            invisibility: null,
+            slideBoost: null,
+            wallClimb: null,
+            wallRide: null,
+            groundPound: null,
+            trap: null,
+            grab: null,
+            speedSurge: null,
+            blink: null,
+            decoy: null,
+            timeRewind: null,
+            empBlast: null,
+            gravityWell: null
         };
         
-        // Cover system state
-        this.isInCover = false;
-        this.coverInfo = null; // { collider, side, normal, isEdge, edgeSide }
-        this.isPeeking = false;
-        this.peekDirection = null; // 'left', 'right', or 'above'
+        // Placed objects (traps, decoys, gravity wells)
+        this.placedTraps = [];
+        this.placedDecoys = [];
+        this.placedGravityWells = [];
+        
+        // Time rewind position history
+        this.positionHistory = [];
+        this.positionHistoryMaxAge = 3; // seconds
+        
+        // Grabbed player tracking
+        this.grabbedPlayer = null;
         
         // FOV effect state (for dash speed effect)
         this.fovState = {
@@ -118,6 +138,7 @@ export class Game {
         this.modelLoaded = false;
         this.runAnimationLoaded = false; // Track if run animation is loaded
         this.skeletonIdleAnimation = null; // Custom skeleton-based idle animation creator
+        this.customAnimationLoader = null; // Custom animation loader for editor-created animations
         
         this.init();
     }
@@ -133,6 +154,11 @@ export class Game {
         
         // Initialize skeleton idle animation creator
         this.skeletonIdleAnimation = new SkeletonIdleAnimation(this.THREE);
+        
+        // Initialize custom animation loader for editor-created animations
+        this.customAnimationLoader = new CustomAnimationLoader(this.THREE);
+        this.customAnimationLoader.loadAllAnimations();
+        this.customAnimationLoader.loadBindings();
         
         // Initialize modular systems
         this.initSystems();
@@ -416,28 +442,14 @@ export class Game {
         
         const kb = this.keybindingSystem;
         
-        // Crouch toggle - also exits cover if standing up while in cover
+        // Crouch toggle
         if (kb && kb.isAction(e.code, 'crouch')) {
-            if (this.isInCover && this.isCrouching) {
-                // Standing up while in cover = exit cover
-                this.exitCover();
-            }
             this.isCrouching = !this.isCrouching;
         } else if (e.code === 'KeyC' || e.code === 'ControlLeft') {
-            if (this.isInCover && this.isCrouching) {
-                this.exitCover();
-            }
             this.isCrouching = !this.isCrouching;
         }
         
-        // Cover toggle
-        if (kb && kb.isAction(e.code, 'cover')) {
-            this.toggleCover();
-        } else if (!kb && e.code === 'KeyV') {
-            this.toggleCover();
-        }
-        
-        // Jump - also exits cover
+        // Jump
         // NOT through useAbility to avoid triggering on first jump
         if (kb && kb.isAction(e.code, 'jump')) {
             this.jump();
@@ -785,7 +797,7 @@ export class Game {
         const rampMat = new this.THREE.MeshStandardMaterial({ color: 0x777766, roughness: 0.6 });
         const platformMat = new this.THREE.MeshStandardMaterial({ color: 0x444455, roughness: 0.7 });
         
-        // Create cover boxes (ground level)
+        // Create obstacles (ground level)
         const positions = [
             { x: 10, z: 10, w: 3, h: 2, d: 3 },
             { x: -10, z: -10, w: 3, h: 2, d: 3 },
@@ -1103,32 +1115,84 @@ export class Game {
                     console.warn('⚠️ No run animation found, will use walk for running');
                 }
                 
-                // Setup idle animation - create fresh for this cloned model
-                // (the cached clip references original model's bones, so we need to create fresh)
-                const freshIdleClip = this.skeletonIdleAnimation.createIdleClip(
-                    model,
-                    {
-                        duration: 4.0,
-                        breathingIntensity: 0.015,
+                // Setup idle animation - First try custom animation from Animation Editor bindings
+                let customIdleClip = null;
+                if (this.customAnimationLoader) {
+                    customIdleClip = this.customAnimationLoader.createClipForAction('idle', model);
+                    if (!customIdleClip) {
+                        // Try loading by animation ID 'idle' directly
+                        const idleAnim = this.customAnimationLoader.getAnimation('idle');
+                        if (idleAnim) {
+                            customIdleClip = this.customAnimationLoader.createClipFromData(idleAnim, model);
+                        }
                     }
-                );
+                }
                 
-                if (freshIdleClip) {
-                    this.idleAction = this.animationMixer.clipAction(freshIdleClip);
+                if (customIdleClip) {
+                    this.idleAction = this.animationMixer.clipAction(customIdleClip);
                     this.idleAction.setLoop(this.THREE.LoopRepeat);
                     this.idleAction.setEffectiveWeight(1).play();
                     this.currentAnimation = 'idle';
-                    console.log('🧍 Idle animation ready (fresh clip for cloned model):', freshIdleClip.name);
-                } else if (this.runAction) {
-                    // No idle - use run animation at very slow speed for idle pose
-                    this.runAction.setEffectiveWeight(1).setEffectiveTimeScale(0.05).play();
-                    this.currentAnimation = 'idle';
-                    console.log('⚠️ No idle animation, using run animation at slow speed as idle');
-                } else if (this.walkAction) {
-                    // Fallback to walk if no run
-                    this.walkAction.setEffectiveWeight(1).setEffectiveTimeScale(0.01).play();
-                    this.currentAnimation = 'idle';
-                    console.log('⚠️ No idle animation, using walk as idle');
+                    console.log('🎬 Using custom idle animation from Animation Editor:', customIdleClip.name);
+                } else {
+                    // Fallback: Create procedural idle animation
+                    const freshIdleClip = this.skeletonIdleAnimation.createIdleClip(
+                        model,
+                        {
+                            duration: 4.0,
+                            breathingIntensity: 0.015,
+                        }
+                    );
+                    
+                    if (freshIdleClip) {
+                        this.idleAction = this.animationMixer.clipAction(freshIdleClip);
+                        this.idleAction.setLoop(this.THREE.LoopRepeat);
+                        this.idleAction.setEffectiveWeight(1).play();
+                        this.currentAnimation = 'idle';
+                        console.log('🧍 Idle animation ready (procedural fallback):', freshIdleClip.name);
+                    } else if (this.runAction) {
+                        // No idle - use run animation at very slow speed for idle pose
+                        this.runAction.setEffectiveWeight(1).setEffectiveTimeScale(0.05).play();
+                        this.currentAnimation = 'idle';
+                        console.log('⚠️ No idle animation, using run animation at slow speed as idle');
+                    } else if (this.walkAction) {
+                        // Fallback to walk if no run
+                        this.walkAction.setEffectiveWeight(1).setEffectiveTimeScale(0.01).play();
+                        this.currentAnimation = 'idle';
+                        console.log('⚠️ No idle animation, using walk as idle');
+                    }
+                }
+                
+                // Also try to load custom walk and run animations from bindings
+                if (this.customAnimationLoader) {
+                    const customWalkClip = this.customAnimationLoader.createClipForAction('walk', model);
+                    if (customWalkClip) {
+                        this.walkAction = this.animationMixer.clipAction(customWalkClip);
+                        this.walkAction.setLoop(this.THREE.LoopRepeat);
+                        console.log('🚶 Using custom walk animation from Animation Editor');
+                    }
+                    
+                    const customRunClip = this.customAnimationLoader.createClipForAction('run', model);
+                    if (customRunClip) {
+                        this.runAction = this.animationMixer.clipAction(customRunClip);
+                        this.runAction.setLoop(this.THREE.LoopRepeat);
+                        console.log('🏃 Using custom run animation from Animation Editor');
+                    }
+                    
+                    const customJumpClip = this.customAnimationLoader.createClipForAction('jump', model);
+                    if (customJumpClip) {
+                        this.jumpAction = this.animationMixer.clipAction(customJumpClip);
+                        this.jumpAction.setLoop(this.THREE.LoopOnce);
+                        this.jumpAction.clampWhenFinished = true;
+                        console.log('🦘 Using custom jump animation from Animation Editor');
+                    }
+                    
+                    const customCrouchClip = this.customAnimationLoader.createClipForAction('crouch', model);
+                    if (customCrouchClip) {
+                        this.crouchAction = this.animationMixer.clipAction(customCrouchClip);
+                        this.crouchAction.setLoop(this.THREE.LoopRepeat);
+                        console.log('🧎 Using custom crouch animation from Animation Editor');
+                    }
                 }
                 
                 console.log('✅ Player using GLB model with animations');
@@ -1353,27 +1417,6 @@ export class Game {
     updateMovement(delta) {
         if (!this.player || this.isDead) return;
         
-        // Update cover state
-        if (this.isInCover && this.playerController) {
-            // Sync cover info to controller
-            this.playerController.coverInfo = this.coverInfo;
-            this.playerController.isInCover = true;
-            
-            this.playerController.updateCover(this.player, this.isAiming);
-            
-            // Sync updated cover info back (edge detection may have changed)
-            this.coverInfo = this.playerController.coverInfo;
-            
-            // Sync peek state from controller
-            if (this.playerController.isPeeking) {
-                this.isPeeking = true;
-                this.peekDirection = this.playerController.peekDirection;
-            } else {
-                this.isPeeking = false;
-                this.peekDirection = null;
-            }
-        }
-        
         let inputForward = 0;
         let inputRight = 0;
         
@@ -1397,30 +1440,13 @@ export class Game {
             inputRight /= length;
         }
         
-        let worldMoveX, worldMoveZ;
+        const forwardX = -Math.sin(this.cameraRotation.y);
+        const forwardZ = -Math.cos(this.cameraRotation.y);
+        const rightX = Math.cos(this.cameraRotation.y);
+        const rightZ = -Math.sin(this.cameraRotation.y);
         
-        // Handle cover movement restrictions
-        if (this.isInCover && this.coverInfo && this.playerController) {
-            const coverMovement = this.playerController.getCoverMovement(inputForward, inputRight, this.cameraRotation);
-            if (coverMovement.restricted) {
-                worldMoveX = coverMovement.worldMoveX;
-                worldMoveZ = coverMovement.worldMoveZ;
-            } else {
-                const forwardX = -Math.sin(this.cameraRotation.y);
-                const forwardZ = -Math.cos(this.cameraRotation.y);
-                const rightX = Math.cos(this.cameraRotation.y);
-                const rightZ = -Math.sin(this.cameraRotation.y);
-                worldMoveX = inputForward * forwardX + inputRight * rightX;
-                worldMoveZ = inputForward * forwardZ + inputRight * rightZ;
-            }
-        } else {
-            const forwardX = -Math.sin(this.cameraRotation.y);
-            const forwardZ = -Math.cos(this.cameraRotation.y);
-            const rightX = Math.cos(this.cameraRotation.y);
-            const rightZ = -Math.sin(this.cameraRotation.y);
-            worldMoveX = inputForward * forwardX + inputRight * rightX;
-            worldMoveZ = inputForward * forwardZ + inputRight * rightZ;
-        }
+        const worldMoveX = inputForward * forwardX + inputRight * rightX;
+        const worldMoveZ = inputForward * forwardZ + inputRight * rightZ;
         
         // Determine movement state for animation
         const isMoving = Math.abs(worldMoveX) > 0.01 || Math.abs(worldMoveZ) > 0.01;
@@ -1453,22 +1479,31 @@ export class Game {
         const oldY = this.player.y;
         const oldZ = this.player.z;
         
-        // Apply horizontal movement first
-        this.player.x += this.velocity.x * delta;
-        this.player.z += this.velocity.z * delta;
-        
-        // Apply cover movement constraints
-        if (this.isInCover && this.coverInfo) {
-            if (this.coverInfo.moveAxis === 'x') {
-                this.player.x = Math.max(this.coverInfo.minMove, Math.min(this.coverInfo.maxMove, this.player.x));
-            } else {
-                this.player.z = Math.max(this.coverInfo.minMove, Math.min(this.coverInfo.maxMove, this.player.z));
-            }
-        }
-        
         // Skip step-up and collision checks during dash to allow free vertical movement
         if (!this.abilityStates.dash?.active) {
-            // Get ground height at new horizontal position (before collision check)
+            // Apply X movement and check collision
+            this.player.x += this.velocity.x * delta;
+            let collisionX = this.checkPlayerCollision(oldX, oldY, oldZ, this.stepHeight);
+            if (collisionX.collidedX) {
+                this.player.x = collisionX.newX;
+                this.velocity.x = 0;
+            }
+            
+            // Apply Z movement and check collision
+            const xAfterXMove = this.player.x;
+            this.player.z += this.velocity.z * delta;
+            let collisionZ = this.checkPlayerCollision(xAfterXMove, oldY, oldZ, this.stepHeight);
+            if (collisionZ.collidedZ) {
+                this.player.z = collisionZ.newZ;
+                this.velocity.z = 0;
+            }
+
+            // Ceiling collision check (from either X or Z resolution)
+            if (collisionX.hitCeiling || collisionZ.hitCeiling) {
+                this.velocity.y = Math.min(0, this.velocity.y);
+            }
+
+            // Get ground height at final horizontal position
             const groundHeightAtNewPos = this.getGroundHeight(this.player.x, this.player.z);
             const currentFeetY = this.player.y - this.currentHeight / 2;
             
@@ -1482,25 +1517,11 @@ export class Game {
                 this.player.y = groundHeightAtNewPos + this.currentHeight / 2;
                 this.velocity.y = 0;
                 this.isGrounded = true;
-            } else {
-                // Check collision with obstacles and walls (only blocks that are too tall to step onto)
-                const collisionResult = this.checkPlayerCollision(oldX, oldY, oldZ, this.stepHeight);
-                
-                // Apply collision response
-                if (collisionResult.collidedX) {
-                    this.player.x = collisionResult.newX;
-                    this.velocity.x = 0;
-                }
-                if (collisionResult.collidedZ) {
-                    this.player.z = collisionResult.newZ;
-                    this.velocity.z = 0;
-                }
-                
-                // Ceiling collision check
-                if (collisionResult.hitCeiling) {
-                    this.velocity.y = Math.min(0, this.velocity.y);
-                }
             }
+        } else {
+            // During dash, just apply movement without resolution
+            this.player.x += this.velocity.x * delta;
+            this.player.z += this.velocity.z * delta;
         }
         
         // Apply vertical movement (skip during dash - dash handles its own movement)
@@ -1519,11 +1540,13 @@ export class Game {
                 this.player.y = finalGroundHeight + this.currentHeight / 2;
                 this.velocity.y = 0;
                 this.isGrounded = true;
+                this.resetJumpCooldown();
             } else if (this.velocity.y <= 0 && feetY - finalGroundHeight < 0.15) {
                 // Small tolerance for landing on surfaces (helps with ramps and edges)
                 this.player.y = finalGroundHeight + this.currentHeight / 2;
                 this.velocity.y = 0;
                 this.isGrounded = true;
+                this.resetJumpCooldown();
             } else if (feetY > finalGroundHeight + 0.2) {
                 this.isGrounded = false;
             }
@@ -1562,45 +1585,63 @@ export class Game {
                 }
                 
                 // Only collide with walls/obstacles at our height level
-                // Add a small buffer for step height to prevent blocking when near edges
                 const effectiveFeetY = playerFeetY + (this.isGrounded ? stepHeight * 0.5 : 0);
-                if (playerHeadY < collider.min.y || effectiveFeetY > collider.max.y) {
+                
+                // Vertical check with a small margin (0.15) to allow landing on top of boxes 
+                // without being pushed back horizontally.
+                if (playerHeadY < collider.min.y || effectiveFeetY > collider.max.y - 0.15) {
                     continue; // Player is above or below this collider
                 }
                 
-                // Check if player is inside the collider horizontally
-                const insideX = this.player.x + this.playerRadius > collider.min.x && 
-                                this.player.x - this.playerRadius < collider.max.x;
-                const insideZ = this.player.z + this.playerRadius > collider.min.z && 
-                                this.player.z - this.playerRadius < collider.max.z;
+                // Swept volume check for thin walls
+                const minX = Math.min(oldX, this.player.x) - this.playerRadius;
+                const maxX = Math.max(oldX, this.player.x) + this.playerRadius;
+                const minZ = Math.min(oldZ, this.player.z) - this.playerRadius;
+                const maxZ = Math.max(oldZ, this.player.z) + this.playerRadius;
                 
-                if (insideX && insideZ) {
-                    // Determine which axis to push out on
-                    const overlapLeft = (this.player.x + this.playerRadius) - collider.min.x;
-                    const overlapRight = collider.max.x - (this.player.x - this.playerRadius);
-                    const overlapBack = (this.player.z + this.playerRadius) - collider.min.z;
-                    const overlapFront = collider.max.z - (this.player.z - this.playerRadius);
+                const overlapsX = maxX > collider.min.x && minX < collider.max.x;
+                const overlapsZ = maxZ > collider.min.z && minZ < collider.max.z;
+                
+                if (overlapsX && overlapsZ) {
+                    // Decide if it's an X or Z collision based on which axis was already overlapping
+                    const oldInsideX = oldX + this.playerRadius > collider.min.x && 
+                                       oldX - this.playerRadius < collider.max.x;
+                    const oldInsideZ = oldZ + this.playerRadius > collider.min.z && 
+                                       oldZ - this.playerRadius < collider.max.z;
                     
-                    const minOverlapX = Math.min(overlapLeft, overlapRight);
-                    const minOverlapZ = Math.min(overlapBack, overlapFront);
-                    
-                    // Push out on the axis with smallest overlap (wall sliding)
-                    if (minOverlapX < minOverlapZ) {
-                        // Push out on X axis
-                        if (overlapLeft < overlapRight) {
-                            result.newX = collider.min.x - this.playerRadius;
-                        } else {
-                            result.newX = collider.max.x + this.playerRadius;
-                        }
+                    if (oldInsideX && !oldInsideZ) {
+                        // Collision on Z axis
+                        result.newZ = oldZ < (collider.min.z + collider.max.z) / 2 
+                            ? collider.min.z - this.playerRadius 
+                            : collider.max.z + this.playerRadius;
+                        result.collidedZ = true;
+                    } else if (oldInsideZ && !oldInsideX) {
+                        // Collision on X axis
+                        result.newX = oldX < (collider.min.x + collider.max.x) / 2 
+                            ? collider.min.x - this.playerRadius 
+                            : collider.max.x + this.playerRadius;
                         result.collidedX = true;
                     } else {
-                        // Push out on Z axis
-                        if (overlapBack < overlapFront) {
-                            result.newZ = collider.min.z - this.playerRadius;
+                        // Falling back to closest overlap if we can't determine (e.g. diagonal entry)
+                        const overlapLeft = (this.player.x + this.playerRadius) - collider.min.x;
+                        const overlapRight = collider.max.x - (this.player.x - this.playerRadius);
+                        const overlapBack = (this.player.z + this.playerRadius) - collider.min.z;
+                        const overlapFront = collider.max.z - (this.player.z - this.playerRadius);
+                        
+                        const minOverlapX = Math.min(Math.abs(overlapLeft), Math.abs(overlapRight));
+                        const minOverlapZ = Math.min(Math.abs(overlapBack), Math.abs(overlapFront));
+                        
+                        if (minOverlapX < minOverlapZ) {
+                            result.newX = oldX < (collider.min.x + collider.max.x) / 2 
+                                ? collider.min.x - this.playerRadius 
+                                : collider.max.x + this.playerRadius;
+                            result.collidedX = true;
                         } else {
-                            result.newZ = collider.max.z + this.playerRadius;
+                            result.newZ = oldZ < (collider.min.z + collider.max.z) / 2 
+                                ? collider.min.z - this.playerRadius 
+                                : collider.max.z + this.playerRadius;
+                            result.collidedZ = true;
                         }
-                        result.collidedZ = true;
                     }
                     
                     // Check ceiling collision (if jumping up into a platform)
@@ -1685,13 +1726,11 @@ export class Game {
     }
     
     jump() {
-        // Cannot jump while in cover mode
-        if (this.isInCover) return;
-        
         if (this.isGrounded) {
             // Normal jump from ground
             this.velocity.y = this.jumpForce;
             this.isGrounded = false;
+            this.jumps = 1;
             
             // Check for highJump ability (activates on ground jump)
             let highJumpSlot = null;
@@ -1707,64 +1746,38 @@ export class Game {
                     this.app.ui.showAbilityCooldown(highJumpSlot, cooldownDuration);
                 }
             }
-        }
-    }
-    
-    // ==================== COVER SYSTEM ====================
-    
-    /**
-     * Toggle cover mode
-     */
-    toggleCover() {
-        if (!this.playerController || !this.player || !this.isGrounded) return;
-        
-        if (this.isInCover) {
-            this.exitCover();
-        } else {
-            // Set colliders for cover detection
-            this.playerController.setColliders(this.colliders);
+        } else if (this.jumps < 2) {
+            // Check for doubleJump ability
+            let doubleJumpSlot = null;
+            if (this.abilities.slot1 === 'doubleJump') doubleJumpSlot = 'slot1';
+            else if (this.abilities.slot2 === 'doubleJump') doubleJumpSlot = 'slot2';
             
-            // Try to enter cover
-            if (this.playerController.enterCover(this.player)) {
-                this.isInCover = true;
-                this.coverInfo = this.playerController.coverInfo;
-                this.isCrouching = true; // Cover mode is automatically crouching
+            if (doubleJumpSlot) {
+                // Double jump in mid-air
+                this.velocity.y = this.jumpForce;
+                this.jumps = 2;
                 
-                // Sync controller state
-                this.playerController.isInCover = true;
-                this.playerController.isCrouching = true;
-                
-                // Show cover indicator
+                // Show cooldown on correct slot (0% means starting cooldown)
                 if (this.app.ui) {
-                    this.app.ui.showFloatingText('IN COVER', 'info');
+                    this.app.ui.updateAbilityCooldown(doubleJumpSlot, 0);
                 }
             }
         }
     }
     
-    /**
-     * Exit cover mode
-     */
-    exitCover() {
-        if (this.playerController) {
-            this.playerController.exitCover();
-            this.playerController.isInCover = false;
-            this.playerController.coverInfo = null;
+    resetJumpCooldown() {
+        this.jumps = 0;
+        
+        // Reset double jump cooldown UI if player has the ability
+        if (this.app.ui) {
+            let doubleJumpSlot = null;
+            if (this.abilities.slot1 === 'doubleJump') doubleJumpSlot = 'slot1';
+            else if (this.abilities.slot2 === 'doubleJump') doubleJumpSlot = 'slot2';
+            
+            if (doubleJumpSlot) {
+                this.app.ui.updateAbilityCooldown(doubleJumpSlot, 100);
+            }
         }
-        this.isInCover = false;
-        this.coverInfo = null;
-        this.isPeeking = false;
-        this.peekDirection = null;
-    }
-    
-    /**
-     * Get camera offset for peeking in cover
-     */
-    getCoverPeekOffset() {
-        if (!this.isInCover || !this.playerController) {
-            return { x: 0, y: 0, z: 0 };
-        }
-        return this.playerController.getPeekCameraOffset();
     }
     
     // ==================== WEAPONS ====================
@@ -1973,6 +1986,330 @@ export class Game {
                 }
             }
         }
+        
+        // Slide Boost
+        if (this.abilityStates.slideBoost?.active) {
+            this.abilityStates.slideBoost.elapsed += delta;
+            
+            // Apply slide movement
+            const slide = this.abilityStates.slideBoost;
+            this.player.x += slide.direction.x * slide.speed * delta;
+            this.player.z += slide.direction.z * slide.speed * delta;
+            
+            // Decay speed over time
+            slide.speed *= 0.97;
+            
+            // Keep crouching during slide
+            this.isCrouching = true;
+            
+            if (slide.elapsed >= slide.duration || slide.speed < 5) {
+                this.abilityStates.slideBoost = null;
+                // Don't auto-uncrouch, let player decide
+            }
+        }
+        
+        // Wall Climb
+        if (this.abilityStates.wallClimb?.active) {
+            const climb = this.abilityStates.wallClimb;
+            climb.elapsed += delta;
+            
+            // Check if still touching wall
+            const wallCheck = this.checkWallContact();
+            if (!wallCheck.touching || climb.elapsed >= climb.maxClimbDuration) {
+                // End climb - give a small upward boost
+                this.velocity.y = this.jumpForce * 0.7;
+                this.abilityStates.wallClimb = null;
+                this.removeWallClimbEffect();
+            } else {
+                // Climb up the wall
+                this.player.y += climb.climbSpeed * delta;
+                this.velocity.y = 0;
+                this.isGrounded = false;
+                
+                // Slight push toward wall to stay attached
+                this.player.x -= climb.wallNormal.x * 0.5 * delta;
+                this.player.z -= climb.wallNormal.z * 0.5 * delta;
+            }
+        }
+        
+        // Ground Pound
+        if (this.abilityStates.groundPound?.active) {
+            const gp = this.abilityStates.groundPound;
+            
+            // Rapid descent
+            this.velocity.y = -gp.speed;
+            
+            if (this.isGrounded) {
+                // Impact! Create shockwave and damage nearby enemies
+                this.createGroundPoundImpactEffect();
+                this.checkGroundPoundHit();
+                this.abilityStates.groundPound = null;
+            }
+        }
+        
+        // Wall Ride
+        if (this.abilityStates.wallRide?.active) {
+            const ride = this.abilityStates.wallRide;
+            ride.elapsed += delta;
+            
+            // Check if still touching wall
+            const wallCheck = this.checkWallContact();
+            if (!wallCheck.touching || ride.elapsed >= ride.maxDuration) {
+                // End ride - give small boost in ride direction
+                this.velocity.y = this.jumpForce * 0.5;
+                this.abilityStates.wallRide = null;
+                this.removeWallRideEffect();
+            } else {
+                // Slide along wall
+                this.player.x += ride.rideDirection.x * ride.rideSpeed * delta;
+                this.player.z += ride.rideDirection.z * ride.rideSpeed * delta;
+                
+                // Maintain height (slow descent)
+                this.velocity.y = Math.max(this.velocity.y - 5 * delta, -2);
+                this.isGrounded = false;
+                
+                // Slight push toward wall to stay attached
+                this.player.x -= ride.wallNormal.x * 0.3 * delta;
+                this.player.z -= ride.wallNormal.z * 0.3 * delta;
+            }
+        }
+        
+        // Grab
+        if (this.abilityStates.grab?.active) {
+            const grab = this.abilityStates.grab;
+            grab.elapsed += delta;
+            
+            // Check if target still exists and in range
+            const target = this.otherPlayers.get(grab.targetId);
+            if (!target || grab.elapsed >= grab.duration) {
+                // Release grab
+                this.abilityStates.grab = null;
+                this.grabbedPlayer = null;
+                this.removeGrabEffect();
+                
+                if (this.app.ui && grab.elapsed >= grab.duration) {
+                    this.app.ui.showNotification('Grab released', 'info');
+                }
+            } else {
+                // Keep target stunned and nearby
+                const dist = Math.sqrt(
+                    (this.player.x - target.x) ** 2 +
+                    (this.player.z - target.z) ** 2
+                );
+                
+                // If target somehow moved too far, end grab
+                if (dist > 4) {
+                    this.abilityStates.grab = null;
+                    this.grabbedPlayer = null;
+                    this.removeGrabEffect();
+                } else {
+                    // Update visual tether
+                    this.updateGrabEffect();
+                }
+            }
+        }
+        
+        // Speed Surge
+        if (this.abilityStates.speedSurge?.active) {
+            const surge = this.abilityStates.speedSurge;
+            surge.elapsed += delta;
+            
+            if (surge.elapsed >= surge.duration) {
+                // Restore original speed
+                this.moveSpeed = surge.originalSpeed;
+                this.abilityStates.speedSurge = null;
+                this.removeSpeedSurgeEffect();
+                
+                if (this.app.ui) {
+                    this.app.ui.showNotification('Speed surge ended', 'info');
+                }
+            }
+        }
+        
+        // Update position history for Time Rewind
+        this.updatePositionHistory();
+        
+        // Update Traps
+        this.updateTraps(delta);
+        
+        // Update Decoys
+        this.updateDecoys(delta);
+        
+        // Update Gravity Wells
+        this.updateGravityWells(delta);
+    }
+    
+    updatePositionHistory() {
+        const now = Date.now();
+        
+        // Add current position
+        this.positionHistory.push({
+            time: now,
+            x: this.player.x,
+            y: this.player.y,
+            z: this.player.z,
+            health: this.player.health
+        });
+        
+        // Remove old entries (older than maxAge)
+        const cutoffTime = now - (this.positionHistoryMaxAge * 1000);
+        while (this.positionHistory.length > 0 && this.positionHistory[0].time < cutoffTime) {
+            this.positionHistory.shift();
+        }
+        
+        // Limit array size
+        if (this.positionHistory.length > 300) {
+            this.positionHistory.shift();
+        }
+    }
+    
+    updateDecoys(delta) {
+        for (let i = this.placedDecoys.length - 1; i >= 0; i--) {
+            const decoy = this.placedDecoys[i];
+            decoy.elapsed += delta;
+            
+            // Remove expired decoys
+            if (decoy.elapsed >= decoy.lifetime || decoy.health <= 0) {
+                if (decoy.health <= 0) {
+                    // Decoy was shot - create explosion
+                    this.createDecoyExplosionEffect(decoy.position);
+                }
+                if (decoy.mesh) this.scene.remove(decoy.mesh);
+                this.placedDecoys.splice(i, 1);
+                continue;
+            }
+            
+            // Move decoy forward
+            decoy.position.x += decoy.direction.x * decoy.speed * delta;
+            decoy.position.z += decoy.direction.z * decoy.speed * delta;
+            
+            // Update mesh position
+            if (decoy.mesh) {
+                decoy.mesh.position.set(decoy.position.x, decoy.position.y + 0.7, decoy.position.z);
+                // Flicker effect
+                decoy.mesh.material.opacity = 0.4 + Math.sin(decoy.elapsed * 10) * 0.2;
+            }
+        }
+    }
+    
+    updateGravityWells(delta) {
+        for (let i = this.placedGravityWells.length - 1; i >= 0; i--) {
+            const well = this.placedGravityWells[i];
+            well.elapsed += delta;
+            
+            // Remove expired wells
+            if (well.elapsed >= well.duration) {
+                if (well.mesh) this.scene.remove(well.mesh);
+                this.placedGravityWells.splice(i, 1);
+                continue;
+            }
+            
+            // Animate well
+            if (well.mesh) {
+                well.mesh.rotation.y += delta * 2;
+                well.mesh.scale.setScalar(1 + Math.sin(well.elapsed * 5) * 0.1);
+            }
+            
+            // Pull nearby enemies
+            for (const [id, other] of this.otherPlayers) {
+                const dx = well.position.x - other.x;
+                const dy = well.position.y - other.y;
+                const dz = well.position.z - other.z;
+                const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                
+                if (dist < well.radius && dist > 0.5) {
+                    // Calculate pull strength (stronger when closer)
+                    const pullFactor = (1 - dist / well.radius) * well.pullStrength * delta;
+                    
+                    // This is visual only - server handles actual movement
+                    // But we can show the pull effect
+                }
+            }
+        }
+    }
+    
+    updateTraps(delta) {
+        for (let i = this.placedTraps.length - 1; i >= 0; i--) {
+            const trap = this.placedTraps[i];
+            trap.elapsed += delta;
+            
+            // Remove expired traps
+            if (trap.elapsed >= trap.lifetime) {
+                if (trap.mesh) this.scene.remove(trap.mesh);
+                this.placedTraps.splice(i, 1);
+                continue;
+            }
+            
+            // Pulse the trap visual
+            if (trap.mesh) {
+                trap.mesh.material.opacity = 0.4 + Math.sin(trap.elapsed * 4) * 0.3;
+            }
+            
+            // Check for enemy triggers
+            for (const [id, other] of this.otherPlayers) {
+                if (trap.triggered) break;
+                
+                const dist = trap.position.distanceTo(new this.THREE.Vector3(other.x, other.y, other.z));
+                
+                if (dist < trap.radius) {
+                    trap.triggered = true;
+                    
+                    // Deal damage
+                    if (this.app.network) {
+                        this.app.network.sendPlayerHit(id, trap.damage, 'torso');
+                    }
+                    
+                    // Create explosion effect
+                    this.createTrapExplosionEffect(trap.position);
+                    
+                    // Show hit feedback
+                    if (this.app.ui) {
+                        this.app.ui.showHitMarker();
+                    }
+                    
+                    // Remove trap
+                    if (trap.mesh) this.scene.remove(trap.mesh);
+                    this.placedTraps.splice(i, 1);
+                    break;
+                }
+            }
+        }
+    }
+    
+    checkGroundPoundHit() {
+        const gp = this.abilityStates.groundPound;
+        if (!gp) return;
+        
+        for (const [id, other] of this.otherPlayers) {
+            if (gp.hitPlayers.has(id)) continue;
+            
+            const dist = Math.sqrt(
+                (this.player.x - other.x) ** 2 +
+                (this.player.z - other.z) ** 2
+            );
+            
+            if (dist < gp.radius) {
+                gp.hitPlayers.add(id);
+                
+                // Damage falls off with distance
+                const damageMultiplier = 1 - (dist / gp.radius);
+                const damage = Math.floor(gp.damage * damageMultiplier);
+                
+                if (this.app.network && damage > 0) {
+                    this.app.network.sendPlayerHit(id, damage, 'torso');
+                }
+                
+                if (this.projectileSystem) {
+                    this.projectileSystem.createHitEffect(
+                        new this.THREE.Vector3(other.x, other.y + 1, other.z)
+                    );
+                }
+                
+                if (this.app.ui && damage > 0) {
+                    this.app.ui.showHitMarker();
+                }
+            }
+        }
     }
     
     useAbility(slot) {
@@ -2001,13 +2338,13 @@ export class Game {
                 }
                 break;
             case 'shield':
-                this.abilityStates.shield = { active: true, duration: 3, elapsed: 0 };
+                this.abilityStates.shield = { active: true, duration: 3, elapsed: 0, damageBlocked: 0 };
                 this.createShieldEffect();
                 activated = true;
                 break;
             case 'invisibility':
                 this.abilityStates.invisibility = { active: true, duration: 5, elapsed: 0 };
-        if (this.playerMesh) {
+                if (this.playerMesh) {
                     this.playerMesh.traverse(child => {
                         if (child.material) {
                             child.material.transparent = true;
@@ -2017,12 +2354,63 @@ export class Game {
                 }
                 activated = true;
                 break;
+            case 'slideBoost':
+                activated = this.activateSlideBoost();
+                break;
+            case 'wallClimb':
+                activated = this.activateWallClimb();
+                break;
+            case 'wallRide':
+                activated = this.activateWallRide();
+                break;
+            case 'groundPound':
+                activated = this.activateGroundPound();
+                break;
+            case 'trap':
+                activated = this.activateTrap();
+                break;
+            case 'grab':
+                activated = this.activateGrab();
+                break;
+            case 'speedSurge':
+                activated = this.activateSpeedSurge();
+                break;
+            case 'blink':
+                activated = this.activateBlink();
+                break;
+            case 'decoy':
+                activated = this.activateDecoy();
+                break;
+            case 'timeRewind':
+                activated = this.activateTimeRewind();
+                break;
+            case 'empBlast':
+                activated = this.activateEmpBlast();
+                break;
+            case 'gravityWell':
+                activated = this.activateGravityWell();
+                break;
         }
         
         if (activated) {
             const cooldowns = {
-                dash: 3000, grapple: 8000, highJump: 2000,
-                shield: 15000, invisibility: 20000
+                dash: 3000, 
+                grapple: 8000, 
+                highJump: 2000,
+                shield: 15000, 
+                invisibility: 20000,
+                slideBoost: 4000,
+                wallClimb: 0, // No cooldown - can use while touching wall
+                wallRide: 0,  // No cooldown - can use while touching wall
+                groundPound: 5000,
+                trap: 12000,
+                grab: 10000,
+                speedSurge: 12000,
+                blink: 6000,
+                decoy: 15000,
+                timeRewind: 25000,
+                empBlast: 20000,
+                gravityWell: 18000
             };
             this.abilityCooldowns[ability] = now + (cooldowns[ability] || 1000);
             if (this.app.ui) {
@@ -2125,6 +2513,541 @@ export class Game {
             return true;
         }
         return false;
+    }
+    
+    activateSlideBoost() {
+        // Slide boost only works when grounded
+        if (!this.isGrounded) return false;
+        
+        // Get movement direction from camera yaw and current input
+        const yaw = this.cameraRotation.y;
+        
+        // Get current input direction
+        const kb = this.keybindingSystem;
+        const fwdKey = kb ? kb.getBinding('moveForward') : 'KeyW';
+        const backKey = kb ? kb.getBinding('moveBack') : 'KeyS';
+        const leftKey = kb ? kb.getBinding('moveLeft') : 'KeyA';
+        const rightKey = kb ? kb.getBinding('moveRight') : 'KeyD';
+        
+        let inputForward = 0;
+        let inputRight = 0;
+        
+        if (this.keys[fwdKey]) inputForward = 1;
+        if (this.keys[backKey]) inputForward = -1;
+        if (this.keys[leftKey]) inputRight = -1;
+        if (this.keys[rightKey]) inputRight = 1;
+        
+        // Default to forward if no input
+        if (inputForward === 0 && inputRight === 0) inputForward = 1;
+        
+        // Normalize
+        const len = Math.sqrt(inputForward * inputForward + inputRight * inputRight);
+        if (len > 0) {
+            inputForward /= len;
+            inputRight /= len;
+        }
+        
+        // Calculate world direction
+        const forwardX = -Math.sin(yaw);
+        const forwardZ = -Math.cos(yaw);
+        const rightX = Math.cos(yaw);
+        const rightZ = -Math.sin(yaw);
+        
+        const slideDir = {
+            x: inputForward * forwardX + inputRight * rightX,
+            z: inputForward * forwardZ + inputRight * rightZ
+        };
+        
+        this.abilityStates.slideBoost = {
+            active: true,
+            direction: slideDir,
+            speed: 25, // Fast slide speed
+            duration: 0.5,
+            elapsed: 0
+        };
+        
+        // Force crouch during slide
+        this.isCrouching = true;
+        
+        // Create slide effect
+        this.createSlideBoostEffect();
+        
+        // Broadcast slide to network
+        if (this.app.network) {
+            this.app.network.socket.emit('playerSlideBoost', {
+                playerId: this.player.id,
+                direction: slideDir
+            });
+        }
+        
+        return true;
+    }
+    
+    activateWallClimb() {
+        // Check if player is against a wall
+        const wallCheck = this.checkWallContact();
+        if (!wallCheck.touching) return false;
+        
+        this.abilityStates.wallClimb = {
+            active: true,
+            wallNormal: wallCheck.normal,
+            climbSpeed: 8,
+            maxClimbDuration: 2.0,
+            elapsed: 0
+        };
+        
+        // Reset vertical velocity to start climbing
+        this.velocity.y = 0;
+        
+        // Create wall climb effect
+        this.createWallClimbEffect();
+        
+        return true;
+    }
+    
+    activateGroundPound() {
+        // Ground pound only works when airborne
+        if (this.isGrounded) return false;
+        
+        this.abilityStates.groundPound = {
+            active: true,
+            speed: 50,
+            damage: 40,
+            radius: 4,
+            hitPlayers: new Set()
+        };
+        
+        // Kill horizontal momentum
+        this.velocity.x = 0;
+        this.velocity.z = 0;
+        
+        // Create pre-slam effect (player glows before slamming)
+        this.createGroundPoundChargeEffect();
+        
+        return true;
+    }
+    
+    activateTrap() {
+        // Place a trap at player's feet
+        const trap = {
+            id: Date.now(),
+            position: new this.THREE.Vector3(this.player.x, this.player.y - this.currentHeight / 2 + 0.1, this.player.z),
+            ownerId: this.player.id,
+            damage: 35,
+            radius: 2,
+            triggered: false,
+            lifetime: 30, // Trap lasts 30 seconds
+            elapsed: 0,
+            mesh: null
+        };
+        
+        // Create trap visual
+        const ringGeo = new this.THREE.RingGeometry(0.3, 0.5, 16);
+        const ringMat = new this.THREE.MeshBasicMaterial({
+            color: 0xff3300,
+            side: this.THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.7
+        });
+        const trapMesh = new this.THREE.Mesh(ringGeo, ringMat);
+        trapMesh.rotation.x = -Math.PI / 2;
+        trapMesh.position.copy(trap.position);
+        
+        // Add inner glow
+        const innerGeo = new this.THREE.CircleGeometry(0.25, 16);
+        const innerMat = new this.THREE.MeshBasicMaterial({
+            color: 0xff6600,
+            transparent: true,
+            opacity: 0.4
+        });
+        const innerMesh = new this.THREE.Mesh(innerGeo, innerMat);
+        innerMesh.rotation.x = -Math.PI / 2;
+        trapMesh.add(innerMesh);
+        
+        this.scene.add(trapMesh);
+        trap.mesh = trapMesh;
+        
+        this.placedTraps.push(trap);
+        
+        // Broadcast trap placement
+        if (this.app.network) {
+            this.app.network.socket.emit('playerPlaceTrap', {
+                playerId: this.player.id,
+                trapId: trap.id,
+                position: { x: trap.position.x, y: trap.position.y, z: trap.position.z }
+            });
+        }
+        
+        return true;
+    }
+    
+    activateWallRide() {
+        // Check if player is against a wall
+        const wallCheck = this.checkWallContact();
+        if (!wallCheck.touching) return false;
+        
+        // Calculate wall-parallel direction based on player facing
+        const wallNormal = wallCheck.normal;
+        
+        // Perpendicular to wall normal = along the wall
+        // Use camera direction to determine which way to slide
+        const yaw = this.cameraRotation.y;
+        const lookDir = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
+        
+        // Dot product to determine which direction along wall
+        const perpX = -wallNormal.z;
+        const perpZ = wallNormal.x;
+        
+        // Check if looking more towards positive or negative perpendicular
+        const dot = lookDir.x * perpX + lookDir.z * perpZ;
+        const rideDir = {
+            x: dot >= 0 ? perpX : -perpX,
+            z: dot >= 0 ? perpZ : -perpZ
+        };
+        
+        this.abilityStates.wallRide = {
+            active: true,
+            wallNormal: wallNormal,
+            rideDirection: rideDir,
+            rideSpeed: 12,
+            maxDuration: 3.0,
+            elapsed: 0
+        };
+        
+        // Slight upward boost to maintain height
+        this.velocity.y = 2;
+        
+        // Create wall ride effect
+        this.createWallRideEffect();
+        
+        return true;
+    }
+    
+    activateGrab() {
+        // Check for nearby enemy players to grab
+        const grabRange = 2.5;
+        let closestEnemy = null;
+        let closestDist = grabRange;
+        
+        for (const [id, other] of this.otherPlayers) {
+            const dist = Math.sqrt(
+                (this.player.x - other.x) ** 2 +
+                (this.player.y - other.y) ** 2 +
+                (this.player.z - other.z) ** 2
+            );
+            
+            if (dist < closestDist) {
+                closestDist = dist;
+                closestEnemy = { id, ...other };
+            }
+        }
+        
+        if (!closestEnemy) return false;
+        
+        this.abilityStates.grab = {
+            active: true,
+            targetId: closestEnemy.id,
+            targetName: closestEnemy.name,
+            duration: 2.0,
+            elapsed: 0,
+            stunApplied: false
+        };
+        
+        this.grabbedPlayer = closestEnemy.id;
+        
+        // Send stun to the grabbed player
+        if (this.app.network) {
+            this.app.network.sendElectroStun(closestEnemy.id, 2000);
+        }
+        
+        // Create grab effect
+        this.createGrabEffect(closestEnemy);
+        
+        return true;
+    }
+    
+    activateSpeedSurge() {
+        this.abilityStates.speedSurge = {
+            active: true,
+            duration: 4,
+            elapsed: 0,
+            originalSpeed: this.moveSpeed
+        };
+        
+        // Double movement speed
+        this.moveSpeed *= 2;
+        
+        // Create speed effect
+        this.createSpeedSurgeEffect();
+        
+        if (this.app.ui) {
+            this.app.ui.showNotification('SPEED SURGE!', 'success');
+        }
+        
+        return true;
+    }
+    
+    activateBlink() {
+        const blinkDistance = 8;
+        
+        // Get direction from camera
+        const yaw = this.cameraRotation.y;
+        const pitch = this.cameraRotation.x;
+        
+        // Calculate 3D blink direction
+        const dirX = -Math.sin(yaw) * Math.cos(pitch);
+        const dirY = Math.sin(pitch);
+        const dirZ = -Math.cos(yaw) * Math.cos(pitch);
+        
+        // Store start position for effect
+        const startPos = { x: this.player.x, y: this.player.y, z: this.player.z };
+        
+        // Teleport player
+        this.player.x += dirX * blinkDistance;
+        this.player.y += dirY * blinkDistance;
+        this.player.z += dirZ * blinkDistance;
+        
+        // Check if we blinked into a wall and push back if so
+        const groundHeight = this.getGroundHeight(this.player.x, this.player.z, this.player.y);
+        if (this.player.y - this.currentHeight / 2 < groundHeight) {
+            this.player.y = groundHeight + this.currentHeight / 2;
+        }
+        
+        // Reset velocity
+        this.velocity.y = 0;
+        
+        // Create blink effect
+        this.createBlinkEffect(startPos, { x: this.player.x, y: this.player.y, z: this.player.z });
+        
+        return true;
+    }
+    
+    activateDecoy() {
+        // Create a hologram clone at player position
+        const decoy = {
+            id: Date.now(),
+            position: new this.THREE.Vector3(this.player.x, this.player.y, this.player.z),
+            direction: { x: -Math.sin(this.cameraRotation.y), z: -Math.cos(this.cameraRotation.y) },
+            speed: 8,
+            lifetime: 5,
+            elapsed: 0,
+            health: 1, // Dies in one hit
+            mesh: null
+        };
+        
+        // Create decoy mesh (simple humanoid shape)
+        const bodyGeo = new this.THREE.CapsuleGeometry(0.3, 0.8, 4, 8);
+        const bodyMat = new this.THREE.MeshBasicMaterial({
+            color: 0x00ffff,
+            transparent: true,
+            opacity: 0.6,
+            wireframe: true
+        });
+        const decoyMesh = new this.THREE.Mesh(bodyGeo, bodyMat);
+        decoyMesh.position.copy(decoy.position);
+        decoyMesh.position.y += 0.7;
+        
+        // Add head
+        const headGeo = new this.THREE.SphereGeometry(0.2, 8, 8);
+        const head = new this.THREE.Mesh(headGeo, bodyMat);
+        head.position.y = 0.7;
+        decoyMesh.add(head);
+        
+        this.scene.add(decoyMesh);
+        decoy.mesh = decoyMesh;
+        
+        this.placedDecoys.push(decoy);
+        
+        // Broadcast decoy creation
+        if (this.app.network) {
+            this.app.network.socket.emit('playerDecoy', {
+                playerId: this.player.id,
+                decoyId: decoy.id,
+                position: { x: decoy.position.x, y: decoy.position.y, z: decoy.position.z },
+                direction: decoy.direction
+            });
+        }
+        
+        return true;
+    }
+    
+    activateTimeRewind() {
+        // Check if we have position history
+        if (this.positionHistory.length < 10) {
+            if (this.app.ui) {
+                this.app.ui.showNotification('Not enough history to rewind!', 'warning');
+            }
+            return false;
+        }
+        
+        // Get position from 3 seconds ago
+        const targetTime = Date.now() - 3000;
+        let targetState = null;
+        
+        for (let i = this.positionHistory.length - 1; i >= 0; i--) {
+            if (this.positionHistory[i].time <= targetTime) {
+                targetState = this.positionHistory[i];
+                break;
+            }
+        }
+        
+        if (!targetState) {
+            targetState = this.positionHistory[0]; // Use oldest available
+        }
+        
+        // Store current position for effect
+        const currentPos = { x: this.player.x, y: this.player.y, z: this.player.z };
+        
+        // Rewind position
+        this.player.x = targetState.x;
+        this.player.y = targetState.y;
+        this.player.z = targetState.z;
+        
+        // Restore health (partial - 50% of lost health)
+        const healthDiff = targetState.health - this.player.health;
+        if (healthDiff > 0) {
+            this.player.health = Math.min(100, this.player.health + healthDiff * 0.5);
+            if (this.app.ui) {
+                this.app.ui.updateHealth(this.player.health);
+            }
+        }
+        
+        // Reset velocity
+        this.velocity = { x: 0, y: 0, z: 0 };
+        
+        // Create rewind effect
+        this.createTimeRewindEffect(currentPos, { x: this.player.x, y: this.player.y, z: this.player.z });
+        
+        return true;
+    }
+    
+    activateEmpBlast() {
+        const empRadius = 8;
+        let hitCount = 0;
+        
+        // Check all nearby enemies
+        for (const [id, other] of this.otherPlayers) {
+            const dist = Math.sqrt(
+                (this.player.x - other.x) ** 2 +
+                (this.player.y - other.y) ** 2 +
+                (this.player.z - other.z) ** 2
+            );
+            
+            if (dist < empRadius) {
+                hitCount++;
+                
+                // Send EMP effect to enemy (disables their abilities)
+                if (this.app.network) {
+                    this.app.network.socket.emit('empHit', {
+                        targetId: id,
+                        duration: 5000 // 5 second ability disable
+                    });
+                }
+            }
+        }
+        
+        // Create EMP visual effect
+        this.createEmpBlastEffect();
+        
+        if (this.app.ui) {
+            if (hitCount > 0) {
+                this.app.ui.showNotification(`EMP hit ${hitCount} enemies!`, 'success');
+            } else {
+                this.app.ui.showNotification('EMP activated!', 'info');
+            }
+        }
+        
+        return true;
+    }
+    
+    activateGravityWell() {
+        // Place gravity well at aimed position (or in front of player)
+        const distance = 10;
+        const yaw = this.cameraRotation.y;
+        
+        const wellPosition = new this.THREE.Vector3(
+            this.player.x - Math.sin(yaw) * distance,
+            this.player.y,
+            this.player.z - Math.cos(yaw) * distance
+        );
+        
+        const well = {
+            id: Date.now(),
+            position: wellPosition,
+            pullStrength: 8,
+            radius: 6,
+            duration: 5,
+            elapsed: 0,
+            mesh: null
+        };
+        
+        // Create gravity well visual
+        const wellGeo = new this.THREE.SphereGeometry(0.5, 16, 16);
+        const wellMat = new this.THREE.MeshBasicMaterial({
+            color: 0x9900ff,
+            transparent: true,
+            opacity: 0.8
+        });
+        const wellMesh = new this.THREE.Mesh(wellGeo, wellMat);
+        wellMesh.position.copy(wellPosition);
+        
+        // Add outer ring
+        const ringGeo = new this.THREE.TorusGeometry(well.radius, 0.1, 8, 32);
+        const ringMat = new this.THREE.MeshBasicMaterial({
+            color: 0x6600cc,
+            transparent: true,
+            opacity: 0.4
+        });
+        const ring = new this.THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2;
+        wellMesh.add(ring);
+        
+        this.scene.add(wellMesh);
+        well.mesh = wellMesh;
+        
+        this.placedGravityWells.push(well);
+        
+        // Broadcast gravity well
+        if (this.app.network) {
+            this.app.network.socket.emit('gravityWell', {
+                playerId: this.player.id,
+                wellId: well.id,
+                position: { x: wellPosition.x, y: wellPosition.y, z: wellPosition.z }
+            });
+        }
+        
+        return true;
+    }
+    
+    checkWallContact() {
+        // Check for walls around the player
+        const directions = [
+            { x: 1, z: 0 },
+            { x: -1, z: 0 },
+            { x: 0, z: 1 },
+            { x: 0, z: -1 }
+        ];
+        
+        for (const dir of directions) {
+            const checkX = this.player.x + dir.x * (this.playerRadius + 0.2);
+            const checkZ = this.player.z + dir.z * (this.playerRadius + 0.2);
+            
+            for (const collider of this.colliders) {
+                if (collider.type === 'box') {
+                    // Check if point is inside the box
+                    if (checkX >= collider.min.x && checkX <= collider.max.x &&
+                        checkZ >= collider.min.z && checkZ <= collider.max.z &&
+                        this.player.y >= collider.min.y && this.player.y <= collider.max.y) {
+                        return {
+                            touching: true,
+                            normal: { x: -dir.x, z: -dir.z }
+                        };
+                    }
+                }
+            }
+        }
+        
+        return { touching: false, normal: null };
     }
     
     checkDashHit() {
@@ -2235,6 +3158,547 @@ export class Game {
         }
     }
     
+    createShieldBlockEffect() {
+        // Flash the shield brighter when blocking
+        if (this.shieldMesh) {
+            const originalOpacity = this.shieldMesh.material.opacity;
+            this.shieldMesh.material.opacity = 0.8;
+            this.shieldMesh.material.color.setHex(0xffffff);
+            
+            setTimeout(() => {
+                if (this.shieldMesh) {
+                    this.shieldMesh.material.opacity = originalOpacity;
+                    this.shieldMesh.material.color.setHex(0x00aaff);
+                }
+            }, 100);
+        }
+        
+        // Create impact sparks
+        for (let i = 0; i < 3; i++) {
+            const geo = new this.THREE.SphereGeometry(0.08, 4, 4);
+            const mat = new this.THREE.MeshBasicMaterial({
+                color: 0x00ffff,
+                transparent: true,
+                opacity: 0.9
+            });
+            const spark = new this.THREE.Mesh(geo, mat);
+            
+            const angle = Math.random() * Math.PI * 2;
+            spark.position.set(
+                this.player.x + Math.cos(angle) * 1.2,
+                this.player.y + 0.5 + Math.random() * 0.8,
+                this.player.z + Math.sin(angle) * 1.2
+            );
+            
+            this.scene.add(spark);
+            
+            setTimeout(() => {
+                if (spark.parent) this.scene.remove(spark);
+            }, 150);
+        }
+    }
+    
+    createSlideBoostEffect() {
+        // Create speed lines/dust trail behind player
+        for (let i = 0; i < 5; i++) {
+            const geo = new this.THREE.SphereGeometry(0.08, 4, 4);
+            const mat = new this.THREE.MeshBasicMaterial({
+                color: 0x888888,
+                transparent: true,
+                opacity: 0.6
+            });
+            const particle = new this.THREE.Mesh(geo, mat);
+            
+            particle.position.set(
+                this.player.x + (Math.random() - 0.5) * 0.5,
+                this.player.y - this.currentHeight / 2 + 0.1,
+                this.player.z + (Math.random() - 0.5) * 0.5
+            );
+            
+            this.scene.add(particle);
+            
+            // Fade out and remove
+            setTimeout(() => {
+                if (particle.parent) this.scene.remove(particle);
+            }, 200 + i * 50);
+        }
+    }
+    
+    createWallClimbEffect() {
+        // Create glowing handhold indicators
+        const geo = new this.THREE.BoxGeometry(0.1, 0.1, 0.1);
+        const mat = new this.THREE.MeshBasicMaterial({
+            color: 0x00ff88,
+            transparent: true,
+            opacity: 0.8
+        });
+        this.wallClimbIndicator = new this.THREE.Mesh(geo, mat);
+        this.wallClimbIndicator.position.set(this.player.x, this.player.y + 0.5, this.player.z);
+        this.scene.add(this.wallClimbIndicator);
+    }
+    
+    removeWallClimbEffect() {
+        if (this.wallClimbIndicator) {
+            this.scene.remove(this.wallClimbIndicator);
+            this.wallClimbIndicator = null;
+        }
+    }
+    
+    createWallRideEffect() {
+        // Create speed streak effect
+        const geo = new this.THREE.BoxGeometry(0.05, 0.5, 0.02);
+        const mat = new this.THREE.MeshBasicMaterial({
+            color: 0x00ffaa,
+            transparent: true,
+            opacity: 0.8
+        });
+        this.wallRideTrail = new this.THREE.Mesh(geo, mat);
+        this.wallRideTrail.position.set(this.player.x, this.player.y, this.player.z);
+        this.scene.add(this.wallRideTrail);
+    }
+    
+    removeWallRideEffect() {
+        if (this.wallRideTrail) {
+            this.scene.remove(this.wallRideTrail);
+            this.wallRideTrail = null;
+        }
+    }
+    
+    createGrabEffect(target) {
+        // Create energy tether between player and target
+        const points = [
+            new this.THREE.Vector3(this.player.x, this.player.y + 0.8, this.player.z),
+            new this.THREE.Vector3(target.x, target.y + 0.8, target.z)
+        ];
+        
+        const geo = new this.THREE.BufferGeometry().setFromPoints(points);
+        const mat = new this.THREE.LineBasicMaterial({
+            color: 0xff00ff,
+            transparent: true,
+            opacity: 0.8
+        });
+        this.grabTether = new this.THREE.Line(geo, mat);
+        this.scene.add(this.grabTether);
+        
+        // Create stun indicator on target
+        const stunGeo = new this.THREE.TorusGeometry(0.6, 0.05, 8, 16);
+        const stunMat = new this.THREE.MeshBasicMaterial({
+            color: 0xffff00,
+            transparent: true,
+            opacity: 0.7
+        });
+        this.grabStunIndicator = new this.THREE.Mesh(stunGeo, stunMat);
+        this.grabStunIndicator.rotation.x = Math.PI / 2;
+        this.grabStunIndicator.position.set(target.x, target.y + 2, target.z);
+        this.scene.add(this.grabStunIndicator);
+        
+        // Show notification
+        if (this.app.ui) {
+            this.app.ui.showNotification(`Grabbed ${target.name || 'enemy'}!`, 'success');
+        }
+    }
+    
+    removeGrabEffect() {
+        if (this.grabTether) {
+            this.scene.remove(this.grabTether);
+            this.grabTether = null;
+        }
+        if (this.grabStunIndicator) {
+            this.scene.remove(this.grabStunIndicator);
+            this.grabStunIndicator = null;
+        }
+    }
+    
+    updateGrabEffect() {
+        // Update tether position if grab is active
+        if (this.grabTether && this.abilityStates.grab?.active) {
+            const target = this.otherPlayers.get(this.abilityStates.grab.targetId);
+            if (target) {
+                const points = [
+                    new this.THREE.Vector3(this.player.x, this.player.y + 0.8, this.player.z),
+                    new this.THREE.Vector3(target.x, target.y + 0.8, target.z)
+                ];
+                this.grabTether.geometry.setFromPoints(points);
+                
+                if (this.grabStunIndicator) {
+                    this.grabStunIndicator.position.set(target.x, target.y + 2, target.z);
+                    this.grabStunIndicator.rotation.z += 0.1; // Spin the stun indicator
+                }
+            }
+        }
+    }
+    
+    createSpeedSurgeEffect() {
+        // Create speed lines around player
+        this.speedSurgeParticles = [];
+        
+        for (let i = 0; i < 8; i++) {
+            const geo = new this.THREE.BoxGeometry(0.05, 0.8, 0.02);
+            const mat = new this.THREE.MeshBasicMaterial({
+                color: 0x00ffff,
+                transparent: true,
+                opacity: 0.7
+            });
+            const line = new this.THREE.Mesh(geo, mat);
+            const angle = (i / 8) * Math.PI * 2;
+            line.position.set(
+                Math.cos(angle) * 0.8,
+                0.9,
+                Math.sin(angle) * 0.8
+            );
+            if (this.playerMesh) {
+                this.playerMesh.add(line);
+                this.speedSurgeParticles.push(line);
+            }
+        }
+    }
+    
+    removeSpeedSurgeEffect() {
+        if (this.speedSurgeParticles && this.playerMesh) {
+            this.speedSurgeParticles.forEach(p => this.playerMesh.remove(p));
+            this.speedSurgeParticles = [];
+        }
+    }
+    
+    createBlinkEffect(startPos, endPos) {
+        // Create flash at start
+        const startFlash = new this.THREE.Mesh(
+            new this.THREE.SphereGeometry(0.5, 8, 8),
+            new this.THREE.MeshBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.8 })
+        );
+        startFlash.position.set(startPos.x, startPos.y + 0.9, startPos.z);
+        this.scene.add(startFlash);
+        
+        // Create flash at end
+        const endFlash = new this.THREE.Mesh(
+            new this.THREE.SphereGeometry(0.5, 8, 8),
+            new this.THREE.MeshBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.8 })
+        );
+        endFlash.position.set(endPos.x, endPos.y + 0.9, endPos.z);
+        this.scene.add(endFlash);
+        
+        // Create line between positions
+        const points = [
+            new this.THREE.Vector3(startPos.x, startPos.y + 0.9, startPos.z),
+            new this.THREE.Vector3(endPos.x, endPos.y + 0.9, endPos.z)
+        ];
+        const lineGeo = new this.THREE.BufferGeometry().setFromPoints(points);
+        const lineMat = new this.THREE.LineBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.6 });
+        const blinkLine = new this.THREE.Line(lineGeo, lineMat);
+        this.scene.add(blinkLine);
+        
+        // Fade out and remove
+        let opacity = 0.8;
+        const fadeOut = () => {
+            opacity -= 0.05;
+            startFlash.material.opacity = opacity;
+            endFlash.material.opacity = opacity;
+            lineMat.opacity = opacity * 0.75;
+            
+            if (opacity > 0) {
+                requestAnimationFrame(fadeOut);
+            } else {
+                this.scene.remove(startFlash);
+                this.scene.remove(endFlash);
+                this.scene.remove(blinkLine);
+            }
+        };
+        fadeOut();
+    }
+    
+    createDecoyExplosionEffect(position) {
+        // Blue explosion when decoy dies
+        const burstGeo = new this.THREE.SphereGeometry(0.8, 8, 8);
+        const burstMat = new this.THREE.MeshBasicMaterial({
+            color: 0x00ffff,
+            transparent: true,
+            opacity: 0.9
+        });
+        const burst = new this.THREE.Mesh(burstGeo, burstMat);
+        burst.position.copy(position);
+        burst.position.y += 0.9;
+        this.scene.add(burst);
+        
+        // Expand and fade
+        let scale = 1;
+        const animate = () => {
+            scale += 0.15;
+            burst.scale.set(scale, scale, scale);
+            burst.material.opacity -= 0.06;
+            
+            if (burst.material.opacity > 0) {
+                requestAnimationFrame(animate);
+            } else {
+                this.scene.remove(burst);
+            }
+        };
+        animate();
+    }
+    
+    createTimeRewindEffect(fromPos, toPos) {
+        // Create ghostly trail from current to past position
+        const numGhosts = 8;
+        
+        for (let i = 0; i < numGhosts; i++) {
+            const t = i / numGhosts;
+            const ghostGeo = new this.THREE.CapsuleGeometry(0.25, 0.6, 4, 8);
+            const ghostMat = new this.THREE.MeshBasicMaterial({
+                color: 0xffaa00,
+                transparent: true,
+                opacity: 0.3 * (1 - t)
+            });
+            const ghost = new this.THREE.Mesh(ghostGeo, ghostMat);
+            ghost.position.set(
+                fromPos.x + (toPos.x - fromPos.x) * t,
+                fromPos.y + (toPos.y - fromPos.y) * t + 0.7,
+                fromPos.z + (toPos.z - fromPos.z) * t
+            );
+            this.scene.add(ghost);
+            
+            // Fade out with delay based on position
+            setTimeout(() => {
+                let opacity = ghost.material.opacity;
+                const fade = () => {
+                    opacity -= 0.02;
+                    ghost.material.opacity = opacity;
+                    if (opacity > 0) {
+                        requestAnimationFrame(fade);
+                    } else {
+                        this.scene.remove(ghost);
+                    }
+                };
+                fade();
+            }, i * 50);
+        }
+        
+        // Clock effect at destination
+        const clockGeo = new this.THREE.RingGeometry(0.3, 0.4, 32);
+        const clockMat = new this.THREE.MeshBasicMaterial({
+            color: 0xffaa00,
+            transparent: true,
+            opacity: 0.8,
+            side: this.THREE.DoubleSide
+        });
+        const clock = new this.THREE.Mesh(clockGeo, clockMat);
+        clock.position.set(toPos.x, toPos.y + 2, toPos.z);
+        clock.rotation.x = Math.PI / 2;
+        this.scene.add(clock);
+        
+        // Spin and fade clock
+        let angle = 0;
+        let clockOpacity = 0.8;
+        const animateClock = () => {
+            angle += 0.3;
+            clockOpacity -= 0.03;
+            clock.rotation.z = angle;
+            clock.material.opacity = clockOpacity;
+            
+            if (clockOpacity > 0) {
+                requestAnimationFrame(animateClock);
+            } else {
+                this.scene.remove(clock);
+            }
+        };
+        animateClock();
+    }
+    
+    createEmpBlastEffect() {
+        // Expanding electromagnetic pulse ring
+        const ringGeo = new this.THREE.TorusGeometry(1, 0.1, 8, 32);
+        const ringMat = new this.THREE.MeshBasicMaterial({
+            color: 0x0088ff,
+            transparent: true,
+            opacity: 0.8
+        });
+        const ring = new this.THREE.Mesh(ringGeo, ringMat);
+        ring.position.set(this.player.x, this.player.y + 0.9, this.player.z);
+        ring.rotation.x = Math.PI / 2;
+        this.scene.add(ring);
+        
+        // Electric sparks
+        for (let i = 0; i < 12; i++) {
+            const sparkGeo = new this.THREE.BoxGeometry(0.1, 0.3, 0.02);
+            const sparkMat = new this.THREE.MeshBasicMaterial({
+                color: 0x00ffff,
+                transparent: true,
+                opacity: 1
+            });
+            const spark = new this.THREE.Mesh(sparkGeo, sparkMat);
+            const angle = (i / 12) * Math.PI * 2;
+            spark.position.set(
+                this.player.x + Math.cos(angle) * 2,
+                this.player.y + 0.5 + Math.random(),
+                this.player.z + Math.sin(angle) * 2
+            );
+            spark.rotation.z = Math.random() * Math.PI;
+            this.scene.add(spark);
+            
+            setTimeout(() => this.scene.remove(spark), 150 + Math.random() * 100);
+        }
+        
+        // Expand ring
+        let scale = 1;
+        const animate = () => {
+            scale += 0.4;
+            ring.scale.set(scale, scale, 1);
+            ring.material.opacity -= 0.04;
+            
+            if (ring.material.opacity > 0 && scale < 10) {
+                requestAnimationFrame(animate);
+            } else {
+                this.scene.remove(ring);
+            }
+        };
+        animate();
+    }
+    
+    createGroundPoundChargeEffect() {
+        // Create a brief glow around player before slam
+        const geo = new this.THREE.SphereGeometry(0.8, 8, 8);
+        const mat = new this.THREE.MeshBasicMaterial({
+            color: 0xff6600,
+            transparent: true,
+            opacity: 0.5
+        });
+        const chargeEffect = new this.THREE.Mesh(geo, mat);
+        chargeEffect.position.set(this.player.x, this.player.y, this.player.z);
+        this.scene.add(chargeEffect);
+        
+        // Remove after brief moment
+        setTimeout(() => {
+            if (chargeEffect.parent) this.scene.remove(chargeEffect);
+        }, 150);
+    }
+    
+    createGroundPoundImpactEffect() {
+        // Create expanding shockwave ring
+        const ringGeo = new this.THREE.RingGeometry(0.5, 4, 32);
+        const ringMat = new this.THREE.MeshBasicMaterial({
+            color: 0xff6600,
+            transparent: true,
+            opacity: 0.8,
+            side: this.THREE.DoubleSide
+        });
+        const ring = new this.THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(this.player.x, this.player.y - this.currentHeight / 2 + 0.15, this.player.z);
+        this.scene.add(ring);
+        
+        // Animate expansion
+        let scale = 0.1;
+        const animate = () => {
+            scale += 0.15;
+            ring.scale.set(scale, scale, 1);
+            ring.material.opacity -= 0.06;
+            
+            if (ring.material.opacity > 0) {
+                requestAnimationFrame(animate);
+            } else {
+                this.scene.remove(ring);
+            }
+        };
+        animate();
+        
+        // Create dust particles
+        for (let i = 0; i < 8; i++) {
+            const angle = (i / 8) * Math.PI * 2;
+            const geo = new this.THREE.SphereGeometry(0.15, 4, 4);
+            const mat = new this.THREE.MeshBasicMaterial({
+                color: 0x996633,
+                transparent: true,
+                opacity: 0.7
+            });
+            const dust = new this.THREE.Mesh(geo, mat);
+            dust.position.set(
+                this.player.x + Math.cos(angle) * 0.5,
+                this.player.y - this.currentHeight / 2 + 0.3,
+                this.player.z + Math.sin(angle) * 0.5
+            );
+            this.scene.add(dust);
+            
+            // Animate outward
+            const startX = dust.position.x;
+            const startZ = dust.position.z;
+            let t = 0;
+            const animateDust = () => {
+                t += 0.05;
+                dust.position.x = startX + Math.cos(angle) * t * 3;
+                dust.position.z = startZ + Math.sin(angle) * t * 3;
+                dust.position.y += 0.02;
+                dust.material.opacity -= 0.03;
+                
+                if (dust.material.opacity > 0) {
+                    requestAnimationFrame(animateDust);
+                } else {
+                    this.scene.remove(dust);
+                }
+            };
+            animateDust();
+        }
+    }
+    
+    createTrapExplosionEffect(position) {
+        // Create explosion burst
+        const burstGeo = new this.THREE.SphereGeometry(0.5, 8, 8);
+        const burstMat = new this.THREE.MeshBasicMaterial({
+            color: 0xff4400,
+            transparent: true,
+            opacity: 0.9
+        });
+        const burst = new this.THREE.Mesh(burstGeo, burstMat);
+        burst.position.copy(position);
+        burst.position.y += 0.5;
+        this.scene.add(burst);
+        
+        // Expand and fade
+        let scale = 1;
+        const animate = () => {
+            scale += 0.2;
+            burst.scale.set(scale, scale, scale);
+            burst.material.opacity -= 0.08;
+            
+            if (burst.material.opacity > 0) {
+                requestAnimationFrame(animate);
+            } else {
+                this.scene.remove(burst);
+            }
+        };
+        animate();
+        
+        // Spark particles
+        for (let i = 0; i < 6; i++) {
+            const sparkGeo = new this.THREE.BoxGeometry(0.1, 0.1, 0.1);
+            const sparkMat = new this.THREE.MeshBasicMaterial({
+                color: 0xffaa00,
+                transparent: true,
+                opacity: 1
+            });
+            const spark = new this.THREE.Mesh(sparkGeo, sparkMat);
+            spark.position.copy(position);
+            spark.position.y += 0.5;
+            
+            const velX = (Math.random() - 0.5) * 0.3;
+            const velY = Math.random() * 0.2 + 0.1;
+            const velZ = (Math.random() - 0.5) * 0.3;
+            
+            this.scene.add(spark);
+            
+            const animateSpark = () => {
+                spark.position.x += velX;
+                spark.position.y += velY;
+                spark.position.z += velZ;
+                spark.material.opacity -= 0.05;
+                
+                if (spark.material.opacity > 0) {
+                    requestAnimationFrame(animateSpark);
+                } else {
+                    this.scene.remove(spark);
+                }
+            };
+            animateSpark();
+        }
+    }
+    
     // ==================== CAMERA ====================
     
     updateCamera(delta) {
@@ -2305,18 +3769,6 @@ export class Game {
     }
     
     startADS() {
-        // Check cover restrictions for aiming
-        if (this.isInCover && this.playerController) {
-            const aimCheck = this.playerController.canAimInCover();
-            if (!aimCheck.canAim) {
-                // Cannot aim in high cover when not at edge
-                if (this.app.ui) {
-                    this.app.ui.showFloatingText('Move to edge or low cover to aim', 'warning');
-                }
-                return;
-            }
-        }
-        
         this.isAiming = true;
         if (this.cameraController) {
             this.cameraController.startADS();
@@ -2892,39 +4344,66 @@ export class Game {
                 // Set up animation mixer for this player
                 animationMixer = new this.THREE.AnimationMixer(model);
                 
-                // Setup walk animation
-                const walkClip = this.playerAnimations.walk;
-                if (walkClip) {
-                    walkAction = animationMixer.clipAction(walkClip);
+                // Setup walk animation - first try custom, then fallback to GLTF
+                let customWalkClip = this.customAnimationLoader?.createClipForAction('walk', model);
+                if (customWalkClip) {
+                    walkAction = animationMixer.clipAction(customWalkClip);
                     walkAction.setLoop(this.THREE.LoopRepeat);
-                }
-                
-                // Setup run animation
-                const runClip = this.playerAnimations.run;
-                if (runClip) {
-                    runAction = animationMixer.clipAction(runClip);
-                    runAction.setLoop(this.THREE.LoopRepeat);
-                }
-                
-                // Setup idle animation - create fresh for this cloned model
-                const freshIdleClip = this.skeletonIdleAnimation.createIdleClip(
-                    model,
-                    {
-                        duration: 4.0,
-                        breathingIntensity: 0.015,
+                } else {
+                    const walkClip = this.playerAnimations.walk;
+                    if (walkClip) {
+                        walkAction = animationMixer.clipAction(walkClip);
+                        walkAction.setLoop(this.THREE.LoopRepeat);
                     }
-                );
+                }
                 
-                if (freshIdleClip) {
-                    idleAction = animationMixer.clipAction(freshIdleClip);
+                // Setup run animation - first try custom, then fallback to GLTF
+                let customRunClip = this.customAnimationLoader?.createClipForAction('run', model);
+                if (customRunClip) {
+                    runAction = animationMixer.clipAction(customRunClip);
+                    runAction.setLoop(this.THREE.LoopRepeat);
+                } else {
+                    const runClip = this.playerAnimations.run;
+                    if (runClip) {
+                        runAction = animationMixer.clipAction(runClip);
+                        runAction.setLoop(this.THREE.LoopRepeat);
+                    }
+                }
+                
+                // Setup idle animation - first try custom from Animation Editor
+                let customIdleClip = this.customAnimationLoader?.createClipForAction('idle', model);
+                if (!customIdleClip) {
+                    const idleAnim = this.customAnimationLoader?.getAnimation('idle');
+                    if (idleAnim) {
+                        customIdleClip = this.customAnimationLoader.createClipFromData(idleAnim, model);
+                    }
+                }
+                
+                if (customIdleClip) {
+                    idleAction = animationMixer.clipAction(customIdleClip);
                     idleAction.setLoop(this.THREE.LoopRepeat);
                     idleAction.setEffectiveWeight(1).play();
-                } else if (runAction) {
-                    // No idle - use run animation at very slow speed for idle pose
-                    runAction.setEffectiveWeight(1).setEffectiveTimeScale(0.05).play();
-                } else if (walkAction) {
-                    // Fallback to walk if no run
-                    walkAction.setEffectiveWeight(1).setEffectiveTimeScale(0.01).play();
+                } else {
+                    // Fallback: create procedural idle
+                    const freshIdleClip = this.skeletonIdleAnimation.createIdleClip(
+                        model,
+                        {
+                            duration: 4.0,
+                            breathingIntensity: 0.015,
+                        }
+                    );
+                    
+                    if (freshIdleClip) {
+                        idleAction = animationMixer.clipAction(freshIdleClip);
+                        idleAction.setLoop(this.THREE.LoopRepeat);
+                        idleAction.setEffectiveWeight(1).play();
+                    } else if (runAction) {
+                        // No idle - use run animation at very slow speed for idle pose
+                        runAction.setEffectiveWeight(1).setEffectiveTimeScale(0.05).play();
+                    } else if (walkAction) {
+                        // Fallback to walk if no run
+                        walkAction.setEffectiveWeight(1).setEffectiveTimeScale(0.01).play();
+                    }
                 }
                 
                 console.log(`✅ Other player ${data.id} using GLB model with fresh idle animation`);
@@ -3039,7 +4518,14 @@ export class Game {
     onDamageReceived(data) {
         if (data.targetId === this.player?.id) {
             if (this.abilityStates.shield?.active) {
-                return; // Shield absorbs damage
+                // Shield absorbs damage - track blocked damage and show effect
+                this.abilityStates.shield.damageBlocked += data.damage;
+                this.createShieldBlockEffect();
+                
+                if (this.app.ui) {
+                    this.app.ui.showNotification(`Shield blocked ${data.damage} damage!`, 'info');
+                }
+                return;
             }
             
             // Track who attacked us
@@ -3303,10 +4789,7 @@ export class Game {
         this.player.z = spawnPoint.z;
         this.velocity = { x: 0, y: 0, z: 0 };
         this.isGrounded = true;
-        this.isInCover = false;
-        this.coverInfo = null;
-        this.isPeeking = false;
-        this.peekDirection = null;
+        this.resetJumpCooldown();
         
         // Reset ability cooldowns on respawn
         this.abilityCooldowns = {};

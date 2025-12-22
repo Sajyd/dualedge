@@ -112,6 +112,22 @@ export class NetworkManager {
             }
         });
         
+        // Active games list for browse games feature
+        this.socket.on('activeGamesList', (data) => {
+            console.log('📋 Active games list:', data);
+            if (this.app.ui) {
+                this.app.ui.updateActiveGamesList(data.games);
+            }
+        });
+        
+        // Error when joining an active game
+        this.socket.on('joinActiveGameError', (data) => {
+            console.error('❌ Join active game error:', data.message);
+            if (this.app.ui) {
+                this.app.ui.showNotification(data.message, 'error');
+            }
+        });
+        
         // ==================== ROOM EVENTS ====================
         
         this.socket.on('roomCreated', (data) => {
@@ -687,5 +703,18 @@ export class NetworkManager {
     
     skipMapVote() {
         this.socket.emit('skipMapVote');
+    }
+    
+    // ==================== BROWSE GAMES ====================
+    
+    getActiveGames() {
+        this.socket.emit('getActiveGames');
+    }
+    
+    joinActiveGame(roomId) {
+        this.socket.emit('joinActiveGame', { 
+            roomId, 
+            playerName: this.app.playerName 
+        });
     }
 }

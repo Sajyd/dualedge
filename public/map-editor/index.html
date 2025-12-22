@@ -151,6 +151,24 @@
                         <span>Pillar</span>
                     </button>
                 </div>
+                <div class="collider-section">
+                    <h4>Invisible Colliders</h4>
+                    <div class="object-grid">
+                        <button class="object-item collider-item" data-type="collider" data-collider="box">
+                            <div class="object-preview collider-preview">▢</div>
+                            <span>Box Collider</span>
+                        </button>
+                        <button class="object-item collider-item" data-type="collider" data-collider="sphere">
+                            <div class="object-preview collider-preview">○</div>
+                            <span>Sphere Collider</span>
+                        </button>
+                        <button class="object-item collider-item" data-type="collider" data-collider="ramp">
+                            <div class="object-preview collider-preview">◿</div>
+                            <span>Ramp Collider</span>
+                        </button>
+                    </div>
+                    <p class="collider-hint">These are invisible collision volumes - only visible in editor</p>
+                </div>
             </div>
             
             <!-- Models Tab -->
@@ -317,10 +335,37 @@
                         <label>Metalness</label>
                         <input type="range" id="prop-metalness" min="0" max="1" step="0.05" value="0">
                     </div>
+                    <div class="property-row texture-row">
+                        <label>Texture</label>
+                        <div class="texture-controls">
+                            <input type="file" id="prop-texture-upload" accept="image/*" hidden>
+                            <button class="btn-small" id="btn-upload-texture" title="Upload Image Texture">
+                                📤 Upload
+                            </button>
+                            <button class="btn-small btn-danger" id="btn-clear-texture" title="Clear Texture">
+                                🗑
+                            </button>
+                        </div>
+                    </div>
+                    <div id="texture-preview-container" class="hidden">
+                        <div class="property-row">
+                            <label>Tiling</label>
+                            <div class="vector-inputs">
+                                <div class="vector-input">
+                                    <span class="axis x">U</span>
+                                    <input type="number" id="prop-texture-repeat-x" step="0.1" value="1" min="0.1">
+                                </div>
+                                <div class="vector-input">
+                                    <span class="axis y">V</span>
+                                    <input type="number" id="prop-texture-repeat-y" step="0.1" value="1" min="0.1">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 
                 <!-- Collision -->
-                <div class="property-group">
+                <div class="property-group collider-group">
                     <h4>Collision</h4>
                     <div class="property-row">
                         <label></label>
@@ -333,16 +378,63 @@
                         <label></label>
                         <label class="checkbox-label">
                             <input type="checkbox" id="prop-show-collider">
-                            Show Bounding Box
+                            Show Collider
                         </label>
                     </div>
-                    <div class="property-row collider-type-row">
-                        <label>Type</label>
-                        <select id="prop-collider-type">
-                            <option value="box">Box</option>
-                            <option value="ramp">Ramp</option>
-                            <option value="sphere">Sphere</option>
-                        </select>
+                    <div class="collider-settings hidden" id="collider-settings">
+                        <div class="property-row collider-type-row">
+                            <label>Type</label>
+                            <select id="prop-collider-type">
+                                <option value="box">Box</option>
+                                <option value="ramp">Ramp</option>
+                                <option value="sphere">Sphere</option>
+                            </select>
+                        </div>
+                        <div class="property-row">
+                            <label>Size</label>
+                            <div class="input-group xyz-inputs">
+                                <div class="xyz-input">
+                                    <span>X</span>
+                                    <input type="number" id="collider-size-x" step="0.1" value="1">
+                                </div>
+                                <div class="xyz-input">
+                                    <span>Y</span>
+                                    <input type="number" id="collider-size-y" step="0.1" value="1">
+                                </div>
+                                <div class="xyz-input">
+                                    <span>Z</span>
+                                    <input type="number" id="collider-size-z" step="0.1" value="1">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="property-row">
+                            <label>Offset</label>
+                            <div class="input-group xyz-inputs">
+                                <div class="xyz-input">
+                                    <span>X</span>
+                                    <input type="number" id="collider-offset-x" step="0.1" value="0">
+                                </div>
+                                <div class="xyz-input">
+                                    <span>Y</span>
+                                    <input type="number" id="collider-offset-y" step="0.1" value="0">
+                                </div>
+                                <div class="xyz-input">
+                                    <span>Z</span>
+                                    <input type="number" id="collider-offset-z" step="0.1" value="0">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="property-row">
+                            <label></label>
+                            <div class="collider-actions">
+                                <button class="btn-small" id="btn-fit-collider" title="Fit collider to object bounds">
+                                    🎯 Auto-Fit
+                                </button>
+                                <button class="btn-small" id="btn-edit-collider" title="Edit collider with gizmo">
+                                    ✏️ Edit
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
                 

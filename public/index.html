@@ -330,14 +330,7 @@
                     <button class="copy-code-btn" id="btn-copy-code" title="Copy party code">📋</button>
                 </div>
                 <button class="btn btn-ghost btn-small" id="btn-join-party">JOIN PARTY</button>
-            </div>
-            
-            <!-- Center - Matchmaking Info -->
-            <div class="lobby-bottom-center">
-                <div class="matchmaking-info">
-                    <span class="info-icon">⚡</span>
-                    <span class="info-text">MATCHMAKING ACTIVE</span>
-                </div>
+                <button class="btn btn-ghost btn-small" id="btn-browse-games">BROWSE GAMES</button>
             </div>
             
             <!-- Right - Play Button with Queue Status -->
@@ -369,6 +362,28 @@
                 <div class="party-modal-buttons">
                     <button class="btn btn-secondary" id="btn-cancel-join">CANCEL</button>
                     <button class="btn btn-primary" id="btn-confirm-join">JOIN</button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Browse Games Modal -->
+        <div class="modal-overlay hidden" id="browse-games-modal">
+            <div class="modal browse-games-modal">
+                <button class="modal-close" id="browse-games-modal-close">✕</button>
+                <div class="modal-header">
+                    <h2 class="modal-title">🎮 BROWSE GAMES</h2>
+                </div>
+                <div class="browse-games-content">
+                    <div class="browse-games-header">
+                        <span class="browse-games-info">Join an ongoing match with available slots</span>
+                        <button class="btn btn-ghost btn-small" id="btn-refresh-games">🔄 REFRESH</button>
+                    </div>
+                    <div class="browse-games-list" id="browse-games-list">
+                        <div class="browse-games-loading">Loading active games...</div>
+                    </div>
+                </div>
+                <div class="browse-games-footer">
+                    <span class="browse-games-hint">Select a game to join instantly</span>
                 </div>
             </div>
         </div>
@@ -476,95 +491,106 @@
     <!-- Options Screen -->
     <div id="options-screen" class="screen">
         <div class="screen-bg cyber-bg"></div>
-        <div class="options-content">
-            <h2 class="screen-title">OPTIONS</h2>
-            
-            <div class="options-tabs">
-                <button class="options-tab active" data-tab="keybindings">KEYBINDINGS</button>
-                <button class="options-tab" data-tab="audio">AUDIO</button>
-                <button class="options-tab" data-tab="graphics">GRAPHICS</button>
-            </div>
-            
-            <!-- Keybindings Tab -->
-            <div class="options-panel active" id="keybindings-panel">
-                <div class="keybindings-info">
-                    <p class="info-text">
-                        <span class="info-icon">💡</span>
-                        <strong>Jump-type abilities</strong> (Double Jump, High Jump) are triggered by the Jump key.
-                        <br><strong>Action-type abilities</strong> use Action 1 or Action 2 keys based on their slot.
-                    </p>
-                </div>
-                
-                <div class="keybindings-section">
-                    <h3 class="section-title">ABILITY ACTIONS</h3>
-                    <div class="keybindings-grid" id="keybindings-actions"></div>
-                </div>
-                
-                <div class="keybindings-section">
-                    <h3 class="section-title">MOVEMENT</h3>
-                    <div class="keybindings-grid" id="keybindings-movement"></div>
-                </div>
-                
-                <div class="keybindings-section">
-                    <h3 class="section-title">COMBAT</h3>
-                    <div class="keybindings-grid" id="keybindings-combat"></div>
-                </div>
-                
-                <div class="keybindings-section">
-                    <h3 class="section-title">UI</h3>
-                    <div class="keybindings-grid" id="keybindings-ui"></div>
-                </div>
-                
-                <div class="keybindings-footer">
-                    <button class="btn btn-secondary" id="btn-reset-keybindings">RESET TO DEFAULTS</button>
+        
+        <div class="options-header-bar">
+            <button class="btn btn-secondary shop-close" id="btn-back-options">← BACK TO MENU</button>
+            <h2 class="options-title">OPTIONS</h2>
+            <div class="options-header-spacer"></div>
+        </div>
+
+        <div class="options-main">
+            <div class="options-tabs-container">
+                <div class="options-tabs">
+                    <button class="options-tab active" data-tab="keybindings">KEYBINDINGS</button>
+                    <button class="options-tab" data-tab="audio">AUDIO</button>
+                    <button class="options-tab" data-tab="graphics">GRAPHICS</button>
                 </div>
             </div>
             
-            <!-- Audio Tab -->
-            <div class="options-panel" id="audio-panel">
-                <div class="option-row">
-                    <span class="option-label">Master Volume</span>
-                    <input type="range" class="option-slider" id="volume-master" min="0" max="100" value="100">
-                    <span class="option-value" id="volume-master-value">100%</span>
+            <div class="options-content-scroll">
+                <!-- Keybindings Tab -->
+                <div class="options-panel active" id="keybindings-panel">
+                    <div class="keybindings-info">
+                        <p class="info-text">
+                            <span class="info-icon">💡</span>
+                            <strong>Jump-type abilities</strong> (Double Jump, High Jump) are triggered by the Jump key.
+                            <br><strong>Action-type abilities</strong> use Action 1 or Action 2 keys based on their slot.
+                        </p>
+                    </div>
+                    
+                    <div class="keybindings-section">
+                        <h3 class="section-title">ABILITY ACTIONS</h3>
+                        <div class="keybindings-grid" id="keybindings-actions"></div>
+                    </div>
+                    
+                    <div class="keybindings-section">
+                        <h3 class="section-title">MOVEMENT</h3>
+                        <div class="keybindings-grid" id="keybindings-movement"></div>
+                    </div>
+                    
+                    <div class="keybindings-section">
+                        <h3 class="section-title">COMBAT</h3>
+                        <div class="keybindings-grid" id="keybindings-combat"></div>
+                    </div>
+                    
+                    <div class="keybindings-section">
+                        <h3 class="section-title">UI</h3>
+                        <div class="keybindings-grid" id="keybindings-ui"></div>
+                    </div>
+                    
+                    <div class="keybindings-footer">
+                        <button class="btn btn-secondary" id="btn-reset-keybindings">RESET TO DEFAULTS</button>
+                    </div>
                 </div>
-                <div class="option-row">
-                    <span class="option-label">SFX Volume</span>
-                    <input type="range" class="option-slider" id="volume-sfx" min="0" max="100" value="100">
-                    <span class="option-value" id="volume-sfx-value">100%</span>
+                
+                <!-- Audio Tab -->
+                <div class="options-panel" id="audio-panel">
+                    <div class="options-section">
+                        <h3 class="section-title">VOLUME</h3>
+                        <div class="option-row">
+                            <span class="option-label">Master Volume</span>
+                            <input type="range" class="option-slider" id="volume-master" min="0" max="100" value="100">
+                            <span class="option-value" id="volume-master-value">100%</span>
+                        </div>
+                        <div class="option-row">
+                            <span class="option-label">SFX Volume</span>
+                            <input type="range" class="option-slider" id="volume-sfx" min="0" max="100" value="100">
+                            <span class="option-value" id="volume-sfx-value">100%</span>
+                        </div>
+                        <div class="option-row">
+                            <span class="option-label">Music Volume</span>
+                            <input type="range" class="option-slider" id="volume-music" min="0" max="100" value="50">
+                            <span class="option-value" id="volume-music-value">50%</span>
+                        </div>
+                    </div>
                 </div>
-                <div class="option-row">
-                    <span class="option-label">Music Volume</span>
-                    <input type="range" class="option-slider" id="volume-music" min="0" max="100" value="50">
-                    <span class="option-value" id="volume-music-value">50%</span>
+                
+                <!-- Graphics Tab -->
+                <div class="options-panel" id="graphics-panel">
+                    <div class="options-section">
+                        <h3 class="section-title">VISUALS</h3>
+                        <div class="option-row">
+                            <span class="option-label">Quality</span>
+                            <select class="option-select" id="graphics-quality">
+                                <option value="low">Low</option>
+                                <option value="medium" selected>Medium</option>
+                                <option value="high">High</option>
+                            </select>
+                        </div>
+                        <div class="option-row">
+                            <span class="option-label">Shadows</span>
+                            <label class="option-toggle">
+                                <input type="checkbox" id="graphics-shadows">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="option-row">
+                            <span class="option-label">Mouse Sensitivity</span>
+                            <input type="range" class="option-slider" id="mouse-sensitivity" min="1" max="100" value="50">
+                            <span class="option-value" id="mouse-sensitivity-value">50</span>
+                        </div>
+                    </div>
                 </div>
-            </div>
-            
-            <!-- Graphics Tab -->
-            <div class="options-panel" id="graphics-panel">
-                <div class="option-row">
-                    <span class="option-label">Quality</span>
-                    <select class="option-select" id="graphics-quality">
-                        <option value="low">Low</option>
-                        <option value="medium" selected>Medium</option>
-                        <option value="high">High</option>
-                    </select>
-                </div>
-                <div class="option-row">
-                    <span class="option-label">Shadows</span>
-                    <label class="option-toggle">
-                        <input type="checkbox" id="graphics-shadows">
-                        <span class="toggle-slider"></span>
-                    </label>
-                </div>
-                <div class="option-row">
-                    <span class="option-label">Mouse Sensitivity</span>
-                    <input type="range" class="option-slider" id="mouse-sensitivity" min="1" max="100" value="50">
-                    <span class="option-value" id="mouse-sensitivity-value">50</span>
-                </div>
-            </div>
-            
-            <div class="options-footer">
-                <button class="btn btn-secondary" id="btn-back-options">← BACK TO MENU</button>
             </div>
         </div>
     </div>

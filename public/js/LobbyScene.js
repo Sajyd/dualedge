@@ -3,6 +3,7 @@
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SkeletonIdleAnimation } from './SkeletonIdleAnimation.js';
+import { CustomAnimationLoader } from './CustomAnimationLoader.js';
 
 export class LobbyScene {
     constructor(canvas) {
@@ -22,6 +23,7 @@ export class LobbyScene {
         this.gltfLoader = null;
         this.modelLoaded = false;
         this.skeletonIdleAnimation = null;
+        this.customAnimationLoader = null;
         
         // Environment
         this.platform = null;
@@ -49,6 +51,11 @@ export class LobbyScene {
         this.gltfLoader = new GLTFLoader();
         this.clock = new this.THREE.Clock();
         this.skeletonIdleAnimation = new SkeletonIdleAnimation(this.THREE);
+        
+        // Initialize custom animation loader
+        this.customAnimationLoader = new CustomAnimationLoader(this.THREE);
+        this.customAnimationLoader.loadAllAnimations();
+        this.customAnimationLoader.loadBindings();
         
         this.setupRenderer();
         this.setupScene();
@@ -434,29 +441,57 @@ export class LobbyScene {
             console.log('🦴 Debugging skeleton bones...');
             this.skeletonIdleAnimation.debugBoneNames(this.character);
             
-            // Create and apply custom keyframe-based idle animation (hands-together pose)
-            this.idleAction = this.skeletonIdleAnimation.applyIdleAnimation(
-                this.character, 
-                this.mixer, 
-                {
-                    duration: 4.0,             // Full breathing cycle
-                    breathingIntensity: 0.015, // Subtle breathing
+            // First, try to load custom idle animation from Animation Editor bindings
+            let customIdleClip = null;
+            if (this.customAnimationLoader) {
+                console.log('🎬 Attempting to load custom idle animation from bindings...');
+                console.log('  Available animations:', Array.from(this.customAnimationLoader.loadedAnimations.keys()));
+                console.log('  Animation bindings:', this.customAnimationLoader.animationBindings);
+                
+                customIdleClip = this.customAnimationLoader.createClipForAction('idle', this.character);
+                if (!customIdleClip) {
+                    // Try loading by animation ID 'idle' directly
+                    console.log('  No binding found, trying animation ID "idle" directly...');
+                    const idleAnim = this.customAnimationLoader.getAnimation('idle');
+                    if (idleAnim) {
+                        console.log('  Found animation "idle", creating clip...');
+                        customIdleClip = this.customAnimationLoader.createClipFromData(idleAnim, this.character);
+                    }
                 }
-            );
+            }
             
-            if (!this.idleAction) {
-                // Fallback: Try to use animation from GLTF if custom fails
-                if (gltf.animations && gltf.animations.length > 0) {
-                    let idleClip = gltf.animations.find(clip => 
-                        clip.name.toLowerCase().includes('idle') || 
-                        clip.name.toLowerCase().includes('stand')
-                    ) || gltf.animations[0];
-                    
-                    if (idleClip) {
-                        this.idleAction = this.mixer.clipAction(idleClip);
-                        this.idleAction.setLoop(this.THREE.LoopRepeat);
-                        this.idleAction.play();
-                        console.log(`🎬 Fallback: Playing GLTF animation: ${idleClip.name}`);
+            if (customIdleClip) {
+                console.log('🎬 Using custom idle animation from Animation Editor:', customIdleClip.name);
+                console.log('  Duration:', customIdleClip.duration, 'Tracks:', customIdleClip.tracks.length);
+                this.idleAction = this.mixer.clipAction(customIdleClip);
+                this.idleAction.setLoop(this.THREE.LoopRepeat);
+                this.idleAction.play();
+            } else {
+                console.log('⚠️ No custom idle animation found, using fallback...');
+                // Fallback: Create and apply custom keyframe-based idle animation (hands-together pose)
+                this.idleAction = this.skeletonIdleAnimation.applyIdleAnimation(
+                    this.character, 
+                    this.mixer, 
+                    {
+                        duration: 4.0,             // Full breathing cycle
+                        breathingIntensity: 0.015, // Subtle breathing
+                    }
+                );
+                
+                if (!this.idleAction) {
+                    // Fallback: Try to use animation from GLTF if custom fails
+                    if (gltf.animations && gltf.animations.length > 0) {
+                        let idleClip = gltf.animations.find(clip => 
+                            clip.name.toLowerCase().includes('idle') || 
+                            clip.name.toLowerCase().includes('stand')
+                        ) || gltf.animations[0];
+                        
+                        if (idleClip) {
+                            this.idleAction = this.mixer.clipAction(idleClip);
+                            this.idleAction.setLoop(this.THREE.LoopRepeat);
+                            this.idleAction.play();
+                            console.log(`🎬 Fallback: Playing GLTF animation: ${idleClip.name}`);
+                        }
                     }
                 }
             }
@@ -490,7 +525,7 @@ export class LobbyScene {
         // Head
         const headGeometry = new this.THREE.SphereGeometry(0.15, 16, 16);
         const head = new this.THREE.Mesh(headGeometry, bodyMaterial);
-        head.position.y = 1.55;
+        head.position.y = 1.
         head.castShadow = true;
         this.character.add(head);
         

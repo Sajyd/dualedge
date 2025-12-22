@@ -102,20 +102,20 @@ export class SkeletonIdleAnimation {
         
         
         // === SHOULDERS - Rolled forward for hands-together pose ===
-        const leftShoulderTrack = createStaticRotationTrack('LeftShoulder', [0, 0, 0.15]);
+        const leftShoulderTrack = createStaticRotationTrack('LeftShoulder', [0, 0, -0.12]);
         if (leftShoulderTrack) tracks.push(leftShoulderTrack);
         
-        const rightShoulderTrack = createStaticRotationTrack('RightShoulder', [0, 0, -0.15]);
+        const rightShoulderTrack = createStaticRotationTrack('RightShoulder', [0, 0, 0.12]);
         if (rightShoulderTrack) tracks.push(rightShoulderTrack);
         
         // === UPPER ARMS - Down and forward from shoulders ===
         // Mixamo: X=pitch forward, Y=twist, Z=lift/lower relative to body
         // Arms go down ~45° and forward, angling toward center
-        const leftArmTrack = createStaticRotationTrack('LeftArm', [0.6, 0, 0.9]);
-        if (leftArmTrack) tracks.push(leftArmTrack);
+        // const leftArmTrack = createStaticRotationTrack('LeftArm', [0.6, 0, 0.9]);
+        // if (leftArmTrack) tracks.push(leftArmTrack);
         
-        const rightArmTrack = createStaticRotationTrack('RightArm', [0.6, 0, -0.9]);
-        if (rightArmTrack) tracks.push(rightArmTrack);
+        // const rightArmTrack = createStaticRotationTrack('RightArm', [0.6, 0, -0.9]);
+        // if (rightArmTrack) tracks.push(rightArmTrack);
         
         // === FOREARMS - Bent ~90° at elbow, hands coming together ===
         const leftForeArmTrack = createStaticRotationTrack('LeftForeArm', [0, 0.8, 1.5]);

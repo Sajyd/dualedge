@@ -27,6 +27,8 @@ class MapEditor {
         
         // Loaders
         this.gltfLoader = null;
+        this.textureLoader = null;
+        this.prototypeTexture = null;
         
         // Editor state
         this.currentTool = 'select';
@@ -36,6 +38,7 @@ class MapEditor {
         this.undoStack = [];
         this.redoStack = [];
         this.maxUndoSteps = 50;
+        this.editingCollider = false;
         
         // Grid
         this.gridHelper = null;
@@ -166,6 +169,15 @@ class MapEditor {
         this.raycaster = new this.THREE.Raycaster();
         this.mouse = new this.THREE.Vector2();
         this.gltfLoader = new GLTFLoader();
+        this.textureLoader = new this.THREE.TextureLoader();
+        
+        // Load prototype texture
+        this.textureLoader.load('../img/basetexture.png', (texture) => {
+            texture.wrapS = this.THREE.RepeatWrapping;
+            texture.wrapT = this.THREE.RepeatWrapping;
+            this.prototypeTexture = texture;
+            console.log('Prototype texture loaded');
+        });
         
         this.setupRenderer();
         this.setupScene();
@@ -190,8 +202,7 @@ class MapEditor {
         });
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        this.renderer.shadowMap.enabled = true;
-        this.renderer.shadowMap.type = this.THREE.PCFSoftShadowMap;
+        this.renderer.shadowMap.enabled = false; // Disabled for performance
     }
     
     setupScene() {
@@ -232,6 +243,33 @@ class MapEditor {
         this.transformControls.addEventListener('objectChange', () => {
             if (this.selectedObject) {
                 this.updatePropertiesPanel();
+                // Update collider position if visible and not editing collider directly
+                if (this.selectedObject.userData.showCollider && !this.editingCollider) {
+                    this.updateColliderPosition(this.selectedObject);
+                }
+                // If editing collider, update collider data from mesh position
+                if (this.editingCollider && this.selectedObject.userData.colliderMesh) {
+                    const obj = this.selectedObject;
+                    const mesh = obj.userData.colliderMesh;
+                    
+                    // Transform collider world position back to object's local space
+                    const localPos = obj.worldToLocal(mesh.position.clone());
+                    
+                    obj.userData.colliderData.offset = {
+                        x: localPos.x,
+                        y: localPos.y,
+                        z: localPos.z
+                    };
+                    
+                    // Also update size if scaled
+                    obj.userData.colliderData.size = {
+                        x: mesh.geometry.parameters.width * (mesh.scale.x / obj.scale.x),
+                        y: (mesh.geometry.parameters.height || mesh.geometry.parameters.radius * 2) * (mesh.scale.y / obj.scale.y),
+                        z: (mesh.geometry.parameters.depth || mesh.geometry.parameters.radius * 2) * (mesh.scale.z / obj.scale.z)
+                    };
+                    
+                    this.updateColliderUI(obj);
+                }
             }
         });
         
@@ -250,15 +288,7 @@ class MapEditor {
         // Directional light (sun)
         const directional = new this.THREE.DirectionalLight(0xffffff, 1);
         directional.position.set(50, 100, 50);
-        directional.castShadow = true;
-        directional.shadow.mapSize.width = 2048;
-        directional.shadow.mapSize.height = 2048;
-        directional.shadow.camera.near = 0.5;
-        directional.shadow.camera.far = 500;
-        directional.shadow.camera.left = -100;
-        directional.shadow.camera.right = 100;
-        directional.shadow.camera.top = 100;
-        directional.shadow.camera.bottom = -100;
+        directional.castShadow = false; // Disabled for performance
         this.scene.add(directional);
         
         // Hemisphere light for better ambient
@@ -295,7 +325,7 @@ class MapEditor {
         });
         this.ground = new this.THREE.Mesh(groundGeo, groundMat);
         this.ground.rotation.x = -Math.PI / 2;
-        this.ground.receiveShadow = true;
+        this.ground.receiveShadow = false; // Disabled for performance
         this.ground.userData.isGround = true;
         this.scene.add(this.ground);
     }
@@ -410,6 +440,8 @@ class MapEditor {
                     this.addSpawnPoint(item.dataset.spawn);
                 } else if (type === 'objective') {
                     this.addObjective(item.dataset.objective);
+                } else if (type === 'collider') {
+                    this.addColliderOnly(item.dataset.collider);
                 }
             });
         });
@@ -468,10 +500,43 @@ class MapEditor {
             }
         });
         
+        // Texture inputs
+        document.getElementById('btn-upload-texture')?.addEventListener('click', () => {
+            document.getElementById('prop-texture-upload').click();
+        });
+        
+        document.getElementById('prop-texture-upload')?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) this.uploadTexture(file);
+        });
+        
+        document.getElementById('btn-clear-texture')?.addEventListener('click', () => {
+            this.clearTexture();
+        });
+        
+        document.getElementById('prop-texture-repeat-x')?.addEventListener('change', (e) => {
+            if (this.selectedObject && this.selectedObject.material && this.selectedObject.material.map) {
+                const repeatX = parseFloat(e.target.value);
+                this.selectedObject.material.map.repeat.x = repeatX;
+                this.selectedObject.userData.textureRepeatX = repeatX;
+            }
+        });
+        
+        document.getElementById('prop-texture-repeat-y')?.addEventListener('change', (e) => {
+            if (this.selectedObject && this.selectedObject.material && this.selectedObject.material.map) {
+                const repeatY = parseFloat(e.target.value);
+                this.selectedObject.material.map.repeat.y = repeatY;
+                this.selectedObject.userData.textureRepeatY = repeatY;
+            }
+        });
+        
         // Collision checkbox
         document.getElementById('prop-collision')?.addEventListener('change', (e) => {
             if (this.selectedObject) {
                 this.selectedObject.userData.hasCollider = e.target.checked;
+                // Show/hide collider settings
+                const settings = document.getElementById('collider-settings');
+                if (settings) settings.classList.toggle('hidden', !e.target.checked);
             }
         });
         
@@ -483,8 +548,39 @@ class MapEditor {
         
         document.getElementById('prop-collider-type')?.addEventListener('change', (e) => {
             if (this.selectedObject) {
-                this.selectedObject.userData.colliderType = e.target.value;
+                const obj = this.selectedObject;
+                obj.userData.colliderType = e.target.value;
+                
+                if (obj.userData.isColliderOnly) {
+                    // For collider-only objects, also update the shape
+                    obj.userData.colliderShape = e.target.value;
+                    this.updateColliderOnlyMesh(obj);
+                } else {
+                    this.updateColliderMesh(obj);
+                }
             }
+        });
+        
+        // Collider size inputs
+        ['collider-size-x', 'collider-size-y', 'collider-size-z'].forEach(id => {
+            document.getElementById(id)?.addEventListener('change', () => this.updateColliderFromInputs());
+        });
+        
+        // Collider offset inputs
+        ['collider-offset-x', 'collider-offset-y', 'collider-offset-z'].forEach(id => {
+            document.getElementById(id)?.addEventListener('change', () => this.updateColliderFromInputs());
+        });
+        
+        // Auto-fit button
+        document.getElementById('btn-fit-collider')?.addEventListener('click', () => {
+            if (this.selectedObject) {
+                this.autoFitCollider(this.selectedObject);
+            }
+        });
+        
+        // Edit collider button
+        document.getElementById('btn-edit-collider')?.addEventListener('click', () => {
+            this.toggleColliderEditMode();
         });
         
         // Action buttons
@@ -628,6 +724,12 @@ class MapEditor {
             roughness: 0.7,
             metalness: 0
         });
+
+        // Apply prototype texture if available
+        if (this.prototypeTexture) {
+            material.map = this.prototypeTexture.clone();
+            material.map.needsUpdate = true;
+        }
         
         switch (shape) {
             case 'box':
@@ -665,8 +767,8 @@ class MapEditor {
             mesh.rotation.x = -Math.PI / 2;
         }
         
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
+        mesh.castShadow = false; // Disabled for performance
+        mesh.receiveShadow = false; // Disabled for performance
         
         // Setup user data
         mesh.userData = {
@@ -687,12 +789,69 @@ class MapEditor {
         this.showToast('success', `Added ${shape}`);
     }
     
+    addColliderOnly(colliderType = 'box') {
+        // Create a simple transparent mesh as a visual placeholder for the collider
+        let geometry;
+        let defaultSize = { x: 2, y: 2, z: 2 };
+        
+        switch (colliderType) {
+            case 'sphere':
+                geometry = new this.THREE.SphereGeometry(1, 16, 12);
+                defaultSize = { x: 2, y: 2, z: 2 }; // Diameter
+                break;
+            case 'ramp':
+                geometry = this.createRampGeometry(4, 2, 4);
+                defaultSize = { x: 4, y: 2, z: 4 };
+                break;
+            case 'box':
+            default:
+                geometry = new this.THREE.BoxGeometry(2, 2, 2);
+                defaultSize = { x: 2, y: 2, z: 2 };
+                break;
+        }
+        
+        // Create a wireframe material - visible only in editor
+        const material = new this.THREE.MeshBasicMaterial({
+            color: 0x00ff88,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.6
+        });
+        
+        const mesh = new this.THREE.Mesh(geometry, material);
+        mesh.position.y = defaultSize.y / 2;
+        
+        // Setup user data - mark as collider-only (invisible in game)
+        mesh.userData = {
+            id: this.generateObjectId(),
+            name: `${colliderType.charAt(0).toUpperCase() + colliderType.slice(1)} Collider ${this.mapObjects.length + 1}`,
+            type: 'collider', // Special type for collider-only objects
+            colliderShape: colliderType,
+            hasCollider: true,
+            colliderType: colliderType,
+            isColliderOnly: true, // Flag to indicate this is invisible in game
+            colliderData: {
+                size: { ...defaultSize },
+                offset: { x: 0, y: 0, z: 0 }
+            }
+        };
+        
+        this.scene.add(mesh);
+        this.mapObjects.push(mesh);
+        this.selectObject(mesh);
+        this.updateHierarchy();
+        this.pushUndoState('Add ' + colliderType + ' collider');
+        
+        this.showToast('success', `Added invisible ${colliderType} collider`);
+    }
+    
     createRampGeometry(width, height, depth) {
         const shape = new this.THREE.Shape();
-        shape.moveTo(0, 0);
-        shape.lineTo(depth, 0);
-        shape.lineTo(depth, height);
-        shape.lineTo(0, 0);
+        // Create ramp triangle centered on XY plane (before extrusion)
+        shape.moveTo(-depth / 2, 0);
+        shape.lineTo(depth / 2, 0);
+        shape.lineTo(depth / 2, height);
+        shape.lineTo(-depth / 2, 0);
         
         const extrudeSettings = {
             steps: 1,
@@ -702,7 +861,12 @@ class MapEditor {
         
         const geometry = new this.THREE.ExtrudeGeometry(shape, extrudeSettings);
         geometry.rotateY(Math.PI / 2);
-        geometry.translate(width / 2, 0, -depth / 2);
+        // Center the geometry on origin
+        geometry.translate(0, 0, 0);
+        geometry.computeBoundingBox();
+        const center = new this.THREE.Vector3();
+        geometry.boundingBox.getCenter(center);
+        geometry.translate(-center.x, -center.y, -center.z);
         
         return geometry;
     }
@@ -742,8 +906,8 @@ class MapEditor {
             
             model.traverse((child) => {
                 if (child.isMesh) {
-                    child.castShadow = true;
-                    child.receiveShadow = true;
+                    child.castShadow = false; // Disabled for performance
+                    child.receiveShadow = false; // Disabled for performance
                 }
             });
             
@@ -1020,6 +1184,12 @@ class MapEditor {
     }
     
     deselectObject() {
+        // Exit collider edit mode if active
+        if (this.editingCollider) {
+            this.editingCollider = false;
+            document.getElementById('btn-edit-collider')?.classList.remove('active');
+        }
+        
         this.selectedObject = null;
         this.transformControls.detach();
         
@@ -1043,7 +1213,13 @@ class MapEditor {
         const propName = document.getElementById('prop-name');
         const propType = document.getElementById('prop-type');
         if (propName) propName.value = userData.name || '';
-        if (propType) propType.textContent = userData.shape || userData.type || 'Object';
+        if (propType) {
+            if (userData.isColliderOnly) {
+                propType.textContent = `${userData.colliderShape || userData.colliderType || 'Box'} Collider (Invisible)`;
+            } else {
+                propType.textContent = userData.shape || userData.type || 'Object';
+            }
+        }
         
         // Position
         const posX = document.getElementById('pos-x');
@@ -1069,10 +1245,10 @@ class MapEditor {
         if (scaleY) scaleY.value = obj.scale.y.toFixed(2);
         if (scaleZ) scaleZ.value = obj.scale.z.toFixed(2);
         
-        // Material (if applicable)
+        // Material (if applicable) - hide for collider-only objects
         const materialGroup = document.getElementById('material-group');
         if (materialGroup) {
-            if (obj.material && userData.type === 'primitive') {
+            if (obj.material && userData.type === 'primitive' && !userData.isColliderOnly) {
                 materialGroup.classList.remove('hidden');
                 const propColor = document.getElementById('prop-color');
                 const propRoughness = document.getElementById('prop-roughness');
@@ -1080,6 +1256,19 @@ class MapEditor {
                 if (propColor) propColor.value = '#' + obj.material.color.getHexString();
                 if (propRoughness) propRoughness.value = obj.material.roughness || 0.7;
                 if (propMetalness) propMetalness.value = obj.material.metalness || 0;
+                
+                // Texture related UI
+                const texturePreviewContainer = document.getElementById('texture-preview-container');
+                const repeatXInput = document.getElementById('prop-texture-repeat-x');
+                const repeatYInput = document.getElementById('prop-texture-repeat-y');
+                
+                if (obj.material.map) {
+                    texturePreviewContainer?.classList.remove('hidden');
+                    if (repeatXInput) repeatXInput.value = obj.material.map.repeat.x;
+                    if (repeatYInput) repeatYInput.value = obj.material.map.repeat.y;
+                } else {
+                    texturePreviewContainer?.classList.add('hidden');
+                }
             } else {
                 materialGroup.classList.add('hidden');
             }
@@ -1088,8 +1277,43 @@ class MapEditor {
         // Collision
         const propCollision = document.getElementById('prop-collision');
         const propColliderType = document.getElementById('prop-collider-type');
-        if (propCollision) propCollision.checked = userData.hasCollider !== false;
+        const propShowCollider = document.getElementById('prop-show-collider');
+        const colliderSettings = document.getElementById('collider-settings');
+        const colliderGroup = document.querySelector('.collider-group');
+        
+        const hasCollider = userData.hasCollider !== false;
+        const isColliderOnly = userData.isColliderOnly === true;
+        
+        if (propCollision) {
+            propCollision.checked = hasCollider;
+            // Disable the checkbox for collider-only objects (they must have a collider)
+            propCollision.disabled = isColliderOnly;
+        }
         if (propColliderType) propColliderType.value = userData.colliderType || 'box';
+        if (propShowCollider) {
+            // For collider-only objects, they're always "visible" (wireframe)
+            propShowCollider.checked = isColliderOnly || userData.showCollider || false;
+            propShowCollider.disabled = isColliderOnly;
+        }
+        
+        // Show/hide collider settings based on hasCollider
+        // For collider-only objects, always show settings
+        if (colliderSettings) {
+            colliderSettings.classList.toggle('hidden', !hasCollider && !isColliderOnly);
+        }
+        
+        // For collider-only objects, initialize collider data if needed
+        if (isColliderOnly && !userData.colliderData) {
+            userData.colliderData = {
+                size: { x: 2, y: 2, z: 2 },
+                offset: { x: 0, y: 0, z: 0 }
+            };
+        }
+        
+        // Update collider dimension inputs if data exists
+        if (userData.colliderData) {
+            this.updateColliderUI(obj);
+        }
     }
     
     updateObjectTransform() {
@@ -1134,16 +1358,350 @@ class MapEditor {
     }
     
     toggleColliderVisibility(obj, show) {
-        // Remove existing helper
-        if (obj.userData.colliderHelper) {
-            obj.remove(obj.userData.colliderHelper);
-            obj.userData.colliderHelper = null;
+        // Remove existing collider visual
+        if (obj.userData.colliderMesh) {
+            this.scene.remove(obj.userData.colliderMesh);
+            obj.userData.colliderMesh.geometry?.dispose();
+            obj.userData.colliderMesh.material?.dispose();
+            obj.userData.colliderMesh = null;
         }
         
+        obj.userData.showCollider = show;
+        
         if (show) {
-            const helper = new this.THREE.BoxHelper(obj, 0x00ff00);
-            obj.add(helper);
-            obj.userData.colliderHelper = helper;
+            // Initialize collider data if not exists
+            if (!obj.userData.colliderData) {
+                this.initializeColliderData(obj);
+            }
+            
+            // Create collider visualization mesh
+            this.createColliderMesh(obj);
+            this.updateColliderUI(obj);
+        }
+    }
+    
+    initializeColliderData(obj) {
+        // Compute bounds from geometry in local space
+        if (!obj.geometry) {
+            // For models or groups, we need to compute the local bounding box
+            // We can't just use setFromObject(obj) because it gives world bounds
+            const localBox = new this.THREE.Box3();
+            obj.updateMatrixWorld();
+            const inverseMatrix = obj.matrixWorld.clone().invert();
+            
+            obj.traverse(child => {
+                if (child.isMesh) {
+                    if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+                    const meshBox = child.geometry.boundingBox.clone();
+                    // Transform mesh bounds to parent's local space
+                    child.updateMatrixWorld();
+                    const meshToLocalMatrix = inverseMatrix.clone().multiply(child.matrixWorld);
+                    meshBox.applyMatrix4(meshToLocalMatrix);
+                    localBox.union(meshBox);
+                }
+            });
+
+            if (localBox.isEmpty()) {
+                obj.userData.colliderData = {
+                    size: { x: 1, y: 1, z: 1 },
+                    offset: { x: 0, y: 0, z: 0 }
+                };
+                return;
+            }
+
+            const size = new this.THREE.Vector3();
+            const center = new this.THREE.Vector3();
+            localBox.getSize(size);
+            localBox.getCenter(center);
+            
+            // Store LOCAL (unscaled) collider data
+            obj.userData.colliderData = {
+                size: {
+                    x: Math.max(0.1, size.x),
+                    y: Math.max(0.1, size.y),
+                    z: Math.max(0.1, size.z)
+                },
+                offset: {
+                    x: center.x,
+                    y: center.y,
+                    z: center.z
+                }
+            };
+            return;
+        }
+        
+        // Make sure bounding box is computed
+        obj.geometry.computeBoundingBox();
+        const localBbox = obj.geometry.boundingBox;
+        
+        if (!localBbox) {
+            obj.userData.colliderData = {
+                size: { x: 1, y: 1, z: 1 },
+                offset: { x: 0, y: 0, z: 0 }
+            };
+            return;
+        }
+        
+        const localSize = new this.THREE.Vector3();
+        const localCenter = new this.THREE.Vector3();
+        localBbox.getSize(localSize);
+        localBbox.getCenter(localCenter);
+        
+        // Store LOCAL (unscaled) collider data
+        obj.userData.colliderData = {
+            size: {
+                x: Math.max(0.1, Math.abs(localSize.x)),
+                y: Math.max(0.1, Math.abs(localSize.y)),
+                z: Math.max(0.1, Math.abs(localSize.z))
+            },
+            offset: {
+                x: localCenter.x,
+                y: localCenter.y,
+                z: localCenter.z
+            }
+        };
+    }
+    
+    createColliderMesh(obj) {
+        if (!obj.userData.colliderData) return;
+        
+        const data = obj.userData.colliderData;
+        const type = obj.userData.colliderType || 'box';
+        
+        let geometry;
+        if (type === 'sphere') {
+            const radius = Math.max(data.size.x, data.size.y, data.size.z) / 2;
+            geometry = new this.THREE.SphereGeometry(radius, 16, 12);
+        } else {
+            // Box (default)
+            geometry = new this.THREE.BoxGeometry(data.size.x, data.size.y, data.size.z);
+        }
+        
+        const material = new this.THREE.MeshBasicMaterial({
+            color: 0x00ff00,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.8
+        });
+        
+        const colliderMesh = new this.THREE.Mesh(geometry, material);
+        
+        // Position and scale relative to object using world transformation
+        const localPos = new this.THREE.Vector3(data.offset.x, data.offset.y, data.offset.z);
+        const worldPos = obj.localToWorld(localPos.clone());
+        
+        colliderMesh.position.copy(worldPos);
+        colliderMesh.rotation.copy(obj.rotation);
+        colliderMesh.scale.copy(obj.scale);
+        
+        // Mark as collider helper (not selectable)
+        colliderMesh.userData.isColliderHelper = true;
+        colliderMesh.userData.parentObject = obj;
+        
+        this.scene.add(colliderMesh);
+        obj.userData.colliderMesh = colliderMesh;
+    }
+    
+    updateColliderMesh(obj) {
+        if (!obj.userData.showCollider) return;
+        
+        // Remove and recreate
+        if (obj.userData.colliderMesh) {
+            this.scene.remove(obj.userData.colliderMesh);
+            obj.userData.colliderMesh.geometry?.dispose();
+            obj.userData.colliderMesh.material?.dispose();
+        }
+        
+        this.createColliderMesh(obj);
+    }
+    
+    updateColliderUI(obj) {
+        if (!obj.userData.colliderData) return;
+        
+        const data = obj.userData.colliderData;
+        const scale = obj.scale;
+        
+        // Update size inputs (show world-space/scaled size)
+        const sizeX = document.getElementById('collider-size-x');
+        const sizeY = document.getElementById('collider-size-y');
+        const sizeZ = document.getElementById('collider-size-z');
+        if (sizeX) sizeX.value = (data.size.x * scale.x).toFixed(2);
+        if (sizeY) sizeY.value = (data.size.y * scale.y).toFixed(2);
+        if (sizeZ) sizeZ.value = (data.size.z * scale.z).toFixed(2);
+        
+        // Update offset inputs (show world-space/scaled offset relative to center)
+        const offsetX = document.getElementById('collider-offset-x');
+        const offsetY = document.getElementById('collider-offset-y');
+        const offsetZ = document.getElementById('collider-offset-z');
+        if (offsetX) offsetX.value = (data.offset.x * scale.x).toFixed(2);
+        if (offsetY) offsetY.value = (data.offset.y * scale.y).toFixed(2);
+        if (offsetZ) offsetZ.value = (data.offset.z * scale.z).toFixed(2);
+    }
+    
+    updateColliderFromInputs() {
+        if (!this.selectedObject || !this.selectedObject.userData.colliderData) return;
+        
+        const obj = this.selectedObject;
+        const data = obj.userData.colliderData;
+        const scale = obj.scale;
+        
+        // Read size inputs (convert world-space/scaled back to local)
+        data.size.x = (parseFloat(document.getElementById('collider-size-x')?.value) || 1) / scale.x;
+        data.size.y = (parseFloat(document.getElementById('collider-size-y')?.value) || 1) / scale.y;
+        data.size.z = (parseFloat(document.getElementById('collider-size-z')?.value) || 1) / scale.z;
+        
+        // Read offset inputs (convert world-space/scaled back to local)
+        data.offset.x = (parseFloat(document.getElementById('collider-offset-x')?.value) || 0) / scale.x;
+        data.offset.y = (parseFloat(document.getElementById('collider-offset-y')?.value) || 0) / scale.y;
+        data.offset.z = (parseFloat(document.getElementById('collider-offset-z')?.value) || 0) / scale.z;
+        
+        // For collider-only objects, update the mesh geometry itself
+        if (obj.userData.isColliderOnly) {
+            this.updateColliderOnlyMesh(obj);
+        } else {
+            // Update visual helper for regular objects
+            this.updateColliderMesh(obj);
+        }
+    }
+    
+    updateColliderOnlyMesh(obj) {
+        if (!obj.userData.isColliderOnly || !obj.userData.colliderData) return;
+        
+        const data = obj.userData.colliderData;
+        const colliderType = obj.userData.colliderType || 'box';
+        
+        // Dispose old geometry
+        if (obj.geometry) {
+            obj.geometry.dispose();
+        }
+        
+        // Create new geometry based on size
+        let newGeometry;
+        switch (colliderType) {
+            case 'sphere':
+                // For sphere, use the largest dimension as diameter
+                const radius = Math.max(data.size.x, data.size.y, data.size.z) / 2;
+                newGeometry = new this.THREE.SphereGeometry(radius, 16, 12);
+                break;
+            case 'ramp':
+                newGeometry = this.createRampGeometry(data.size.x, data.size.y, data.size.z);
+                break;
+            case 'box':
+            default:
+                newGeometry = new this.THREE.BoxGeometry(data.size.x, data.size.y, data.size.z);
+                break;
+        }
+        
+        obj.geometry = newGeometry;
+    }
+    
+    autoFitCollider(obj) {
+        // Compute bounds from geometry in local space
+        if (!obj.geometry) {
+            // Re-use logic from initializeColliderData for models
+            this.initializeColliderData(obj);
+            this.updateColliderUI(obj);
+            this.updateColliderMesh(obj);
+            this.showToast('success', 'Collider auto-fitted to object bounds');
+            return;
+        }
+        
+        // Make sure bounding box is computed
+        obj.geometry.computeBoundingBox();
+        const localBbox = obj.geometry.boundingBox;
+        
+        if (!localBbox) {
+            this.showToast('warning', 'Could not compute bounding box');
+            return;
+        }
+        
+        const localSize = new this.THREE.Vector3();
+        const localCenter = new this.THREE.Vector3();
+        localBbox.getSize(localSize);
+        localBbox.getCenter(localCenter);
+        
+        if (!obj.userData.colliderData) {
+            obj.userData.colliderData = { size: {}, offset: {} };
+        }
+        
+        // Store LOCAL (unscaled) collider data
+        obj.userData.colliderData.size = {
+            x: Math.max(0.1, Math.abs(localSize.x)),
+            y: Math.max(0.1, Math.abs(localSize.y)),
+            z: Math.max(0.1, Math.abs(localSize.z))
+        };
+        
+        obj.userData.colliderData.offset = {
+            x: localCenter.x,
+            y: localCenter.y,
+            z: localCenter.z
+        };
+        
+        // Update UI and mesh
+        this.updateColliderUI(obj);
+        this.updateColliderMesh(obj);
+        
+        this.showToast('success', 'Collider auto-fitted to object bounds');
+    }
+    
+    toggleColliderEditMode() {
+        if (!this.selectedObject || !this.selectedObject.userData.colliderMesh) {
+            this.showToast('warning', 'Show collider first to edit it');
+            return;
+        }
+        
+        const colliderMesh = this.selectedObject.userData.colliderMesh;
+        const btn = document.getElementById('btn-edit-collider');
+        
+        if (this.editingCollider) {
+            // Exit collider edit mode
+            this.editingCollider = false;
+            this.transformControls.detach();
+            
+            // Save collider position/scale back to data
+            const obj = this.selectedObject;
+            if (obj.userData.colliderData) {
+                // Update offset based on new position
+                const localPos = obj.worldToLocal(colliderMesh.position.clone());
+                obj.userData.colliderData.offset = {
+                    x: localPos.x,
+                    y: localPos.y,
+                    z: localPos.z
+                };
+                
+                // Update size based on new scale
+                obj.userData.colliderData.size = {
+                    x: colliderMesh.geometry.parameters.width * (colliderMesh.scale.x / obj.scale.x),
+                    y: (colliderMesh.geometry.parameters.height || colliderMesh.geometry.parameters.radius * 2) * (colliderMesh.scale.y / obj.scale.y),
+                    z: (colliderMesh.geometry.parameters.depth || colliderMesh.geometry.parameters.radius * 2) * (colliderMesh.scale.z / obj.scale.z)
+                };
+            }
+            
+            this.updateColliderUI(obj);
+            btn?.classList.remove('active');
+            this.showToast('info', 'Collider edit mode disabled');
+        } else {
+            // Enter collider edit mode
+            this.editingCollider = true;
+            this.transformControls.attach(colliderMesh);
+            this.transformControls.setMode('translate');
+            btn?.classList.add('active');
+            this.showToast('info', 'Collider edit mode enabled - move or scale the green box');
+        }
+    }
+    
+    updateColliderPosition(obj) {
+        // Update collider mesh position when object moves
+        if (obj.userData.colliderMesh && obj.userData.colliderData) {
+            const data = obj.userData.colliderData;
+            
+            // Transform local offset to world position
+            const localPos = new this.THREE.Vector3(data.offset.x, data.offset.y, data.offset.z);
+            const worldPos = obj.localToWorld(localPos.clone());
+            
+            obj.userData.colliderMesh.position.copy(worldPos);
+            obj.userData.colliderMesh.rotation.copy(obj.rotation);
+            obj.userData.colliderMesh.scale.copy(obj.scale);
         }
     }
     
@@ -1378,9 +1936,14 @@ class MapEditor {
         const serialized = [];
         
         this.mapObjects.forEach(obj => {
+            // Create a clean copy of userData without THREE.js object references
+            const cleanUserData = { ...obj.userData };
+            delete cleanUserData.colliderMesh;  // Remove runtime mesh reference
+            delete cleanUserData.colliderHelper; // Remove legacy helper reference
+            
             serialized.push({
                 isHelper: this.helpers.includes(obj),
-                userData: JSON.parse(JSON.stringify(obj.userData)),
+                userData: JSON.parse(JSON.stringify(cleanUserData)),
                 position: { x: obj.position.x, y: obj.position.y, z: obj.position.z },
                 rotation: { x: obj.rotation.x, y: obj.rotation.y, z: obj.rotation.z },
                 scale: { x: obj.scale.x, y: obj.scale.y, z: obj.scale.z },
@@ -1584,12 +2147,89 @@ class MapEditor {
             mesh.position.set(objData.position.x, objData.position.y, objData.position.z);
             mesh.rotation.set(objData.rotation.x, objData.rotation.y, objData.rotation.z);
             mesh.scale.set(objData.scale.x, objData.scale.y, objData.scale.z);
-            mesh.castShadow = true;
-            mesh.receiveShadow = true;
+            mesh.castShadow = false; // Disabled for performance
+            mesh.receiveShadow = false; // Disabled for performance
             mesh.userData = { ...userData };
+            
+            // Restore texture if it exists
+            if (userData.hasCustomTexture && userData.textureData) {
+                this.textureLoader.load(userData.textureData, (texture) => {
+                    texture.wrapS = this.THREE.RepeatWrapping;
+                    texture.wrapT = this.THREE.RepeatWrapping;
+                    const repeatX = userData.textureRepeatX || 1;
+                    const repeatY = userData.textureRepeatY || 1;
+                    texture.repeat.set(repeatX, repeatY);
+                    mesh.material.map = texture;
+                    mesh.material.needsUpdate = true;
+                });
+            } else if (this.prototypeTexture) {
+                // Apply prototype texture if no custom texture is present
+                mesh.material.map = this.prototypeTexture.clone();
+                mesh.material.map.needsUpdate = true;
+            }
             
             this.scene.add(mesh);
             this.mapObjects.push(mesh);
+        }
+        
+        // Handle collider-only objects
+        if (userData.type === 'collider') {
+            const colliderShape = userData.colliderShape || userData.colliderType || 'box';
+            let geometry;
+            
+            switch (colliderShape) {
+                case 'sphere':
+                    geometry = new this.THREE.SphereGeometry(1, 16, 12);
+                    break;
+                case 'ramp':
+                    geometry = this.createRampGeometry(4, 2, 4);
+                    break;
+                case 'box':
+                default:
+                    geometry = new this.THREE.BoxGeometry(2, 2, 2);
+                    break;
+            }
+            
+            // Wireframe material for visibility in editor
+            const material = new this.THREE.MeshBasicMaterial({
+                color: 0x00ff88,
+                wireframe: true,
+                transparent: true,
+                opacity: 0.6
+            });
+            
+            const mesh = new this.THREE.Mesh(geometry, material);
+            mesh.position.set(objData.position.x, objData.position.y, objData.position.z);
+            mesh.rotation.set(objData.rotation.x, objData.rotation.y, objData.rotation.z);
+            mesh.scale.set(objData.scale.x, objData.scale.y, objData.scale.z);
+            mesh.userData = { ...userData };
+            
+            // Restore collider data if present
+            if (objData.colliderData) {
+                mesh.userData.colliderData = { ...objData.colliderData };
+            }
+            
+            this.scene.add(mesh);
+            this.mapObjects.push(mesh);
+        }
+        
+        // Handle models
+        if (userData.type === 'model') {
+            this.addModel(userData.modelName).then(() => {
+                const model = this.mapObjects[this.mapObjects.length - 1];
+                if (model && model.userData.type === 'model') {
+                    model.position.set(objData.position.x, objData.position.y, objData.position.z);
+                    model.rotation.set(objData.rotation.x, objData.rotation.y, objData.rotation.z);
+                    model.scale.set(objData.scale.x, objData.scale.y, objData.scale.z);
+                    model.userData = { ...userData };
+                    
+                    // Restore collider data if present
+                    if (objData.colliderData) {
+                        model.userData.colliderData = { ...objData.colliderData };
+                    }
+                    this.updateHierarchy();
+                }
+            });
         }
     }
     
@@ -1733,58 +2373,14 @@ class MapEditor {
         
         this.mapData.name = saveMapName?.value || 'Untitled Map';
         this.mapData.description = saveDescription?.value || '';
-        this.mapData.id = saveMapId?.value || this.generateMapId(this.mapData.name);
         
-        // Serialize objects
-        this.mapData.objects = this.mapObjects
-            .filter(obj => obj.userData.type === 'primitive' || obj.userData.type === 'model')
-            .map(obj => ({
-                userData: { ...obj.userData },
-                position: { x: obj.position.x, y: obj.position.y, z: obj.position.z },
-                rotation: { x: obj.rotation.x, y: obj.rotation.y, z: obj.rotation.z },
-                scale: { x: obj.scale.x, y: obj.scale.y, z: obj.scale.z },
-                color: obj.material?.color?.getHex() || 0x666666,
-                roughness: obj.material?.roughness || 0.7,
-                metalness: obj.material?.metalness || 0
-            }));
+        // Ensure we have an ID
+        if (!this.mapData.id || this.mapData.id === '') {
+            this.mapData.id = saveMapId?.value || this.generateMapId(this.mapData.name);
+        }
         
-        // Update spawn point positions
-        this.helpers.forEach(helper => {
-            if (helper.userData.type === 'spawn') {
-                const team = helper.userData.team;
-                const spawnData = this.mapData.spawnPoints[team].find(s => s.id === helper.userData.id);
-                if (spawnData) {
-                    spawnData.x = helper.position.x;
-                    spawnData.y = 1;
-                    spawnData.z = helper.position.z;
-                }
-            }
-            if (helper.userData.objectiveType === 'flag') {
-                this.mapData.flagPoints[helper.userData.team] = {
-                    x: helper.position.x,
-                    y: 1,
-                    z: helper.position.z
-                };
-            }
-            if (helper.userData.objectiveType === 'koth') {
-                this.mapData.kothZone = {
-                    x: helper.position.x,
-                    y: 0,
-                    z: helper.position.z,
-                    radius: helper.userData.radius || 5
-                };
-            }
-            if (helper.userData.objectiveType === 'bomb') {
-                const bombData = this.mapData.bombs.find(b => b.id === helper.userData.id);
-                if (bombData) {
-                    bombData.position = {
-                        x: helper.position.x,
-                        y: 1,
-                        z: helper.position.z
-                    };
-                }
-            }
-        });
+        // Prepare full map data (serializes objects and helpers)
+        this.prepareMapDataForSave();
         
         try {
             // Save to server
@@ -1802,7 +2398,7 @@ class MapEditor {
                 const mapName = document.getElementById('map-name');
                 if (mapName) mapName.value = this.mapData.name;
             } else {
-                throw new Error('Failed to save');
+                throw new Error('Failed to save to server');
             }
         } catch (error) {
             console.error('Save error:', error);
@@ -1825,40 +2421,70 @@ class MapEditor {
         
         container.innerHTML = '<div class="loading-spinner"></div>';
         
+        const maps = [];
+        
+        // 1. Try to load from server
         try {
-            // Try server first
             const response = await fetch('/api/maps');
             if (response.ok) {
-                const maps = await response.json();
-                this.renderMapList(maps);
-                return;
+                const serverMaps = await response.json();
+                maps.push(...serverMaps);
             }
         } catch (error) {
-            console.log('Server unavailable, checking local storage');
+            console.log('Server unavailable for map listing');
         }
         
-        // Load from local storage
-        const maps = [];
+        // 2. Load from local storage and merge (avoid duplicates by ID)
         for (let i = 0; i < localStorage.length; i++) {
             const key = localStorage.key(i);
             if (key.startsWith('map_')) {
                 try {
                     const mapData = JSON.parse(localStorage.getItem(key));
-                    maps.push(mapData);
-                } catch (e) {}
+                    if (mapData && mapData.id) {
+                        // Check if we already have this map from the server
+                        const exists = maps.some(m => m.id === mapData.id);
+                        if (!exists) {
+                            maps.push(mapData);
+                        }
+                    }
+                } catch (e) {
+                    console.error('Error parsing local map:', e);
+                }
             }
         }
         
-        // Add built-in maps
-        maps.push(
-            { id: 'warehouse', name: 'Industrial Warehouse', thumbnail: '🏭', builtin: true },
-            { id: 'desert_outpost', name: 'Desert Outpost', thumbnail: '🏜️', builtin: true },
-            { id: 'cyber_city', name: 'Neon District', thumbnail: '🌃', builtin: true }
-        );
+        // 3. Mark specific maps as "System/Default" maps
+        const systemMapIds = ['training_grounds'];
+        maps.forEach(map => {
+            if (systemMapIds.includes(map.id)) {
+                map.isSystem = true;
+                map.thumbnail = map.thumbnail || '🎓';
+            }
+        });
+
+        // 4. Add placeholders for hardcoded procedural maps (for future support)
+        const procedural = [
+            { id: 'warehouse', name: 'Industrial Warehouse', thumbnail: '🏭', builtin: true, isProcedural: true },
+            { id: 'desert_outpost', name: 'Desert Outpost', thumbnail: '🏜️', builtin: true, isProcedural: true },
+            { id: 'cyber_city', name: 'Neon District', thumbnail: '🌃', builtin: true, isProcedural: true }
+        ];
+        
+        procedural.forEach(p => {
+            if (!maps.some(m => m.id === p.id)) {
+                maps.push(p);
+            }
+        });
+        
+        // Sort: System/Built-in first, then by date if available
+        maps.sort((a, b) => {
+            if ((a.isSystem || a.builtin) && !(b.isSystem || b.builtin)) return -1;
+            if (!(a.isSystem || a.builtin) && (b.isSystem || b.builtin)) return 1;
+            return new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0);
+        });
         
         this.renderMapList(maps);
     }
-    
+
     renderMapList(maps) {
         const container = document.getElementById('map-list');
         if (!container) return;
@@ -1872,7 +2498,10 @@ class MapEditor {
         
         maps.forEach(map => {
             const card = document.createElement('div');
-            card.className = 'map-card';
+            card.className = `map-card ${map.isSystem ? 'system-map' : ''} ${map.isProcedural ? 'procedural-map' : ''}`;
+            
+            const isLoadable = !map.isProcedural;
+            
             card.innerHTML = `
                 <div class="map-card-thumbnail">
                     ${map.thumbnail?.startsWith('data:') 
@@ -1881,13 +2510,13 @@ class MapEditor {
                 </div>
                 <div class="map-card-info">
                     <div class="map-card-name">${map.name}</div>
-                    <div class="map-card-meta">${map.builtin ? 'Built-in' : 'Custom'}</div>
+                    <div class="map-card-meta">${map.isSystem ? 'System' : (map.builtin ? 'Built-in' : 'Custom')}</div>
                 </div>
             `;
             
             card.addEventListener('click', () => {
-                if (map.builtin) {
-                    this.showToast('info', 'Built-in maps cannot be edited');
+                if (!isLoadable) {
+                    this.showToast('info', 'Procedural built-in maps cannot be edited in the visual editor yet');
                 } else {
                     this.loadMap(map);
                     document.getElementById('load-modal')?.classList.add('hidden');
@@ -1899,17 +2528,42 @@ class MapEditor {
     }
     
     async loadMap(mapData) {
+        // If mapData only contains summary (from server list), fetch full data
+        if (mapData.id && !mapData.objects && !mapData.builtin) {
+            try {
+                const response = await fetch(`/api/maps/${mapData.id}`);
+                if (response.ok) {
+                    mapData = await response.json();
+                } else {
+                    this.showToast('error', 'Failed to fetch map data from server');
+                    return;
+                }
+            } catch (error) {
+                console.error('Fetch map error:', error);
+                this.showToast('error', 'Connection error while fetching map');
+                return;
+            }
+        }
+
         // Clear current
         this.mapObjects.forEach(obj => {
             this.scene.remove(obj);
             if (obj.geometry) obj.geometry.dispose();
-            if (obj.material) obj.material.dispose();
+            if (obj.material) {
+                if (Array.isArray(obj.material)) {
+                    obj.material.forEach(m => m.dispose());
+                } else {
+                    obj.material.dispose();
+                }
+            }
         });
         this.mapObjects = [];
         this.helpers = [];
+        this.transformControls.detach();
+        this.selectedObject = null;
         
         // Load map data
-        this.mapData = { ...mapData };
+        this.mapData = JSON.parse(JSON.stringify(mapData));
         
         // Update UI
         const mapName = document.getElementById('map-name');
@@ -1917,63 +2571,90 @@ class MapEditor {
         const groundColor = document.getElementById('ground-color');
         const mapSize = document.getElementById('map-size');
         const fogEnabled = document.getElementById('fog-enabled');
+        const fogColor = document.getElementById('fog-color');
+        const fogDensity = document.getElementById('fog-density');
         
-        if (mapName) mapName.value = this.mapData.name;
-        if (skyColor) skyColor.value = '#' + this.mapData.skyColor.toString(16).padStart(6, '0');
-        if (groundColor) groundColor.value = '#' + this.mapData.groundColor.toString(16).padStart(6, '0');
-        if (mapSize) mapSize.value = this.mapData.size;
-        if (fogEnabled) fogEnabled.checked = this.mapData.fogEnabled;
+        if (mapName) mapName.value = this.mapData.name || 'Untitled Map';
+        
+        // Handle color conversion (hex numbers to CSS strings)
+        const toHexStr = (c) => typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : c;
+        
+        if (skyColor) skyColor.value = toHexStr(this.mapData.skyColor || 0x87CEEB);
+        if (groundColor) groundColor.value = toHexStr(this.mapData.groundColor || 0x8b9467);
+        if (mapSize) mapSize.value = this.mapData.size || 'medium';
+        if (fogEnabled) fogEnabled.checked = this.mapData.fogEnabled || false;
+        if (fogColor) fogColor.value = toHexStr(this.mapData.fogColor || 0x666666);
+        if (fogDensity) fogDensity.value = this.mapData.fogDensity || 0.01;
         
         // Update scene
-        this.scene.background.set(this.mapData.skyColor);
-        this.ground.material.color.set(this.mapData.groundColor);
+        this.scene.background.set(this.mapData.skyColor || 0x87CEEB);
+        if (this.ground) this.ground.material.color.set(this.mapData.groundColor || 0x8b9467);
         this.updateGroundAndGrid();
         this.updateFog();
         
-        // Recreate objects
-        for (const objData of (this.mapData.objects || [])) {
-            if (objData.userData.type === 'primitive') {
-                this.addPrimitive(objData.userData.shape);
-                const obj = this.mapObjects[this.mapObjects.length - 1];
-                obj.position.set(objData.position.x, objData.position.y, objData.position.z);
-                obj.rotation.set(objData.rotation.x, objData.rotation.y, objData.rotation.z);
-                obj.scale.set(objData.scale.x, objData.scale.y, objData.scale.z);
-                if (obj.material) {
-                    obj.material.color.set(objData.color);
-                    obj.material.roughness = objData.roughness;
-                    obj.material.metalness = objData.metalness;
-                }
-                obj.userData = { ...objData.userData };
+        // Recreate objects using recreateObject logic
+        
+        // 1. Regular objects (primitives, models, colliders)
+        if (this.mapData.objects) {
+            for (const objData of this.mapData.objects) {
+                this.recreateObject(objData);
             }
         }
         
-        // Recreate spawn points
+        // 2. Spawn points
+        if (this.mapData.spawnPoints) {
         for (const team of ['spies', 'mercs', 'random']) {
-            for (const spawn of (this.mapData.spawnPoints[team] || [])) {
-                this.addSpawnPoint(team);
-                const marker = this.helpers[this.helpers.length - 1];
-                marker.position.set(spawn.x, 0.05, spawn.z);
-                marker.userData.id = spawn.id;
+                if (this.mapData.spawnPoints[team]) {
+                    for (const spawn of this.mapData.spawnPoints[team]) {
+                        this.recreateObject({
+                            userData: { type: 'spawn', team: team, id: spawn.id, name: `${team.charAt(0).toUpperCase() + team.slice(1)} Spawn` },
+                            position: { x: spawn.x, y: 0.05, z: spawn.z },
+                            rotation: { x: 0, y: 0, z: 0 },
+                            scale: { x: 1, y: 1, z: 1 }
+                        });
+                    }
+                }
             }
         }
         
-        // Recreate objectives
-        if (this.mapData.flagPoints?.spies) {
-            this.addObjective('flag-spies');
-            const marker = this.helpers[this.helpers.length - 1];
-            marker.position.set(this.mapData.flagPoints.spies.x, 1.5, this.mapData.flagPoints.spies.z);
-        }
-        
-        if (this.mapData.flagPoints?.mercs) {
-            this.addObjective('flag-mercs');
-            const marker = this.helpers[this.helpers.length - 1];
-            marker.position.set(this.mapData.flagPoints.mercs.x, 1.5, this.mapData.flagPoints.mercs.z);
+        // 3. Objectives
+        if (this.mapData.flagPoints) {
+            if (this.mapData.flagPoints.spies) {
+                this.recreateObject({
+                    userData: { type: 'objective', objectiveType: 'flag', team: 'spies', name: 'Spy Flag' },
+                    position: { x: this.mapData.flagPoints.spies.x, y: 1.5, z: this.mapData.flagPoints.spies.z },
+                    rotation: { x: 0, y: 0, z: 0 },
+                    scale: { x: 1, y: 1, z: 1 }
+                });
+            }
+            if (this.mapData.flagPoints.mercs) {
+                this.recreateObject({
+                    userData: { type: 'objective', objectiveType: 'flag', team: 'mercs', name: 'Merc Flag' },
+                    position: { x: this.mapData.flagPoints.mercs.x, y: 1.5, z: this.mapData.flagPoints.mercs.z },
+                    rotation: { x: 0, y: 0, z: 0 },
+                    scale: { x: 1, y: 1, z: 1 }
+                });
+            }
         }
         
         if (this.mapData.kothZone) {
-            this.addObjective('koth');
-            const marker = this.helpers[this.helpers.length - 1];
-            marker.position.set(this.mapData.kothZone.x, 0.1, this.mapData.kothZone.z);
+            this.recreateObject({
+                userData: { type: 'objective', objectiveType: 'koth', radius: this.mapData.kothZone.radius || 5, name: 'KOTH Zone' },
+                position: { x: this.mapData.kothZone.x, y: 0.1, z: this.mapData.kothZone.z },
+                rotation: { x: 0, y: 0, z: 0 },
+                scale: { x: 1, y: 1, z: 1 }
+            });
+        }
+        
+        if (this.mapData.bombs) {
+            for (const bomb of this.mapData.bombs) {
+                this.recreateObject({
+                    userData: { type: 'objective', objectiveType: 'bomb', id: bomb.id, name: bomb.name || 'Bomb Site' },
+                    position: { x: bomb.position.x, y: 0.1, z: bomb.position.z },
+                    rotation: { x: 0, y: 0, z: 0 },
+                    scale: { x: 1, y: 1, z: 1 }
+                });
+            }
         }
         
         this.deselectObject();
@@ -2050,18 +2731,33 @@ class MapEditor {
             this.mapData.id = this.generateMapId(this.mapData.name || 'untitled');
         }
         
-        // Serialize all objects
+        // Serialize all objects (including collider-only objects)
         this.mapData.objects = this.mapObjects
-            .filter(obj => obj.userData.type === 'primitive' || obj.userData.type === 'model')
-            .map(obj => ({
-                userData: { ...obj.userData },
-                position: { x: obj.position.x, y: obj.position.y, z: obj.position.z },
-                rotation: { x: obj.rotation.x, y: obj.rotation.y, z: obj.rotation.z },
-                scale: { x: obj.scale.x, y: obj.scale.y, z: obj.scale.z },
-                color: obj.material?.color?.getHex() || 0x666666,
-                roughness: obj.material?.roughness || 0.7,
-                metalness: obj.material?.metalness || 0
-            }));
+            .filter(obj => obj.userData.type === 'primitive' || obj.userData.type === 'model' || obj.userData.type === 'collider')
+            .map(obj => {
+                // Clean copy of userData without THREE.js references
+                const cleanUserData = { ...obj.userData };
+                delete cleanUserData.colliderMesh;
+                delete cleanUserData.colliderHelper;
+                
+                const objData = {
+                    userData: cleanUserData,
+                    position: { x: obj.position.x, y: obj.position.y, z: obj.position.z },
+                    rotation: { x: obj.rotation.x, y: obj.rotation.y, z: obj.rotation.z },
+                    scale: { x: obj.scale.x, y: obj.scale.y, z: obj.scale.z },
+                    // Include collider data if present
+                    colliderData: obj.userData.colliderData ? { ...obj.userData.colliderData } : null
+                };
+                
+                // Only include material properties for non-collider objects
+                if (obj.userData.type !== 'collider') {
+                    objData.color = obj.material?.color?.getHex() || 0x666666;
+                    objData.roughness = obj.material?.roughness || 0.7;
+                    objData.metalness = obj.material?.metalness || 0;
+                }
+                
+                return objData;
+            });
         
         // Reset spawn points arrays and rebuild from helpers
         this.mapData.spawnPoints = { spies: [], mercs: [], random: [] };
@@ -2207,8 +2903,8 @@ class MapEditor {
             
             model.traverse((child) => {
                 if (child.isMesh) {
-                    child.castShadow = true;
-                    child.receiveShadow = true;
+                    child.castShadow = false; // Disabled for performance
+                    child.receiveShadow = false; // Disabled for performance
                 }
             });
             
@@ -2231,6 +2927,56 @@ class MapEditor {
             URL.revokeObjectURL(url);
             this.showToast('success', `Uploaded model: ${modelName}`);
         });
+    }
+    
+    uploadTexture(file) {
+        if (!this.selectedObject || !this.selectedObject.material) {
+            this.showToast('error', 'Select a primitive to apply texture');
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const base64 = e.target.result;
+            this.textureLoader.load(base64, (texture) => {
+                texture.wrapS = this.THREE.RepeatWrapping;
+                texture.wrapT = this.THREE.RepeatWrapping;
+                
+                // Check if there's already a repeat value in userData
+                const repeatX = this.selectedObject.userData.textureRepeatX || 1;
+                const repeatY = this.selectedObject.userData.textureRepeatY || 1;
+                texture.repeat.set(repeatX, repeatY);
+
+                this.selectedObject.material.map = texture;
+                this.selectedObject.material.needsUpdate = true;
+                
+                // Store base64 data for saving
+                this.selectedObject.userData.textureData = base64;
+                this.selectedObject.userData.hasCustomTexture = true;
+                this.selectedObject.userData.textureRepeatX = repeatX;
+                this.selectedObject.userData.textureRepeatY = repeatY;
+                
+                this.updatePropertiesPanel();
+                this.pushUndoState('Apply texture');
+                this.showToast('success', `Applied texture: ${file.name}`);
+            });
+        };
+        reader.readAsDataURL(file);
+    }
+
+    clearTexture() {
+        if (this.selectedObject && this.selectedObject.material) {
+            this.selectedObject.material.map = null;
+            this.selectedObject.material.needsUpdate = true;
+            this.selectedObject.userData.hasCustomTexture = false;
+            delete this.selectedObject.userData.textureData;
+            delete this.selectedObject.userData.textureRepeatX;
+            delete this.selectedObject.userData.textureRepeatY;
+            
+            this.updatePropertiesPanel();
+            this.pushUndoState('Clear texture');
+            this.showToast('info', 'Texture cleared');
+        }
     }
     
     showToast(type, message) {

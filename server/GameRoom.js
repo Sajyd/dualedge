@@ -407,7 +407,7 @@ class GameRoom {
             warehouse: {
                 id: 'warehouse',
                 name: 'Industrial Warehouse',
-                description: 'Multi-floor industrial complex with catwalks and cover',
+                description: 'Multi-floor industrial complex with catwalks and obstacles',
                 thumbnail: '🏭',
                 spawnPoints: {
                     spies: [
@@ -963,6 +963,25 @@ class GameRoom {
         });
         return count;
     }
+    
+    getTeamCounts() {
+        let spies = 0;
+        let mercs = 0;
+        this.players.forEach(player => {
+            if (player.team === 'spy') spies++;
+            else if (player.team === 'merc') mercs++;
+        });
+        return { spies, mercs };
+    }
+    
+    getAverageRank() {
+        if (this.players.size === 0) return 1000;
+        let total = 0;
+        this.players.forEach(player => {
+            total += player.rank || 1000;
+        });
+        return Math.floor(total / this.players.size);
+    }
 
     setPlayerReady(socketId) {
         const player = this.players.get(socketId);
@@ -986,7 +1005,8 @@ class GameRoom {
     }
 
     canStart() {
-        const minPlayers = this.gameModeConfig.teamBased ? 2 : 2;
+        // For matchmade games, allow starting with 1 player (solo start feature)
+        const minPlayers = this.isMatchmade ? 1 : (this.gameModeConfig.teamBased ? 2 : 2);
         if (this.players.size < minPlayers) return false;
         
         let allReady = true;

@@ -11,6 +11,15 @@ class MapSystem {
         this.customMaps = new Map(); // Cache for custom maps
         this.allMapsCache = null; // Cache all maps list
         this.allMapsData = new Map(); // Cache full map data
+        this.textureLoader = new this.THREE.TextureLoader();
+        this.prototypeTexture = null;
+        
+        // Load prototype texture
+        this.textureLoader.load('img/basetexture.png', (texture) => {
+            texture.wrapS = this.THREE.RepeatWrapping;
+            texture.wrapT = this.THREE.RepeatWrapping;
+            this.prototypeTexture = texture;
+        });
     }
 
     // ==================== BUILT-IN MAP DEFINITIONS ====================
@@ -21,7 +30,7 @@ class MapSystem {
             warehouse: {
                 id: 'warehouse',
                 name: 'Industrial Warehouse',
-                description: 'Multi-floor industrial complex with catwalks and cover',
+                description: 'Multi-floor industrial complex with catwalks and obstacles',
                 thumbnail: '🏭',
                 size: 'medium',
                 isBuiltIn: true,
@@ -358,12 +367,99 @@ class MapSystem {
     buildCustomObject(objData) {
         const userData = objData.userData || {};
         
+        // Handle collider-only objects (invisible collision volumes)
+        if (userData.type === 'collider' || userData.isColliderOnly) {
+            const colliderData = objData.colliderData || userData.colliderData || {
+                size: { x: 2, y: 2, z: 2 },
+                offset: { x: 0, y: 0, z: 0 }
+            };
+            const colliderType = userData.colliderType || userData.colliderShape || 'box';
+            
+            // Calculate world-space position and size
+            const pos = objData.position || { x: 0, y: 0, z: 0 };
+            const rot = objData.rotation || { x: 0, y: 0, z: 0 };
+            const scale = objData.scale || { x: 1, y: 1, z: 1 };
+            
+            // Apply scale to collider size
+            const size = {
+                x: colliderData.size.x * scale.x,
+                y: colliderData.size.y * scale.y,
+                z: colliderData.size.z * scale.z
+            };
+            
+            // Calculate center position with offset and rotation
+            const offset = new this.THREE.Vector3(
+                colliderData.offset.x * scale.x,
+                colliderData.offset.y * scale.y,
+                colliderData.offset.z * scale.z
+            );
+            
+            // Apply rotation to offset
+            const euler = new this.THREE.Euler(rot.x, rot.y, rot.z);
+            offset.applyEuler(euler);
+            
+            const center = {
+                x: pos.x + offset.x,
+                y: pos.y + offset.y,
+                z: pos.z + offset.z
+            };
+            
+            if (colliderType === 'ramp') {
+                this.game.colliders.push({
+                    type: 'ramp',
+                    x: center.x,
+                    z: center.z,
+                    rotation: rot.y,
+                    length: size.z,
+                    width: size.x,
+                    height: size.y,
+                    dirX: Math.sin(rot.y),
+                    dirZ: Math.cos(rot.y)
+                });
+            } else if (colliderType === 'sphere') {
+                // For sphere colliders, use box approximation
+                const radius = Math.max(size.x, size.y, size.z) / 2;
+                this.game.colliders.push({
+                    type: 'box',
+                    min: { x: center.x - radius, y: center.y - radius, z: center.z - radius },
+                    max: { x: center.x + radius, y: center.y + radius, z: center.z + radius }
+                });
+            } else {
+                // Box collider (default)
+                this.game.colliders.push({
+                    type: 'box',
+                    min: { x: center.x - size.x/2, y: center.y - size.y/2, z: center.z - size.z/2 },
+                    max: { x: center.x + size.x/2, y: center.y + size.y/2, z: center.z + size.z/2 }
+                });
+            }
+            
+            // No mesh is created for collider-only objects
+            return;
+        }
+        
         if (userData.type === 'primitive') {
             const material = new this.THREE.MeshStandardMaterial({
                 color: objData.color || 0x666666,
                 roughness: objData.roughness || 0.7,
                 metalness: objData.metalness || 0
             });
+
+            // Apply texture if present
+            if (userData.hasCustomTexture && userData.textureData) {
+                this.textureLoader.load(userData.textureData, (texture) => {
+                    texture.wrapS = this.THREE.RepeatWrapping;
+                    texture.wrapT = this.THREE.RepeatWrapping;
+                    const repeatX = userData.textureRepeatX || 1;
+                    const repeatY = userData.textureRepeatY || 1;
+                    texture.repeat.set(repeatX, repeatY);
+                    material.map = texture;
+                    material.needsUpdate = true;
+                });
+            } else if (this.prototypeTexture) {
+                // Apply prototype texture if no custom texture is present
+                material.map = this.prototypeTexture.clone();
+                material.map.needsUpdate = true;
+            }
             
             let geometry;
             switch (userData.shape) {
@@ -403,28 +499,78 @@ class MapSystem {
             
             // Add collider if specified
             if (userData.hasCollider !== false) {
-                const box = new this.THREE.Box3().setFromObject(mesh);
-                const size = box.getSize(new this.THREE.Vector3());
-                const center = box.getCenter(new this.THREE.Vector3());
-                
-                if (userData.colliderType === 'ramp') {
-                    this.game.colliders.push({
-                        type: 'ramp',
-                        x: center.x,
-                        z: center.z,
-                        rotation: objData.rotation.y,
-                        length: size.z,
-                        width: size.x,
-                        height: size.y,
-                        dirX: Math.sin(objData.rotation.y),
-                        dirZ: Math.cos(objData.rotation.y)
-                    });
+                // Use custom collider data if available
+                if (objData.colliderData || userData.colliderData) {
+                    const colliderData = objData.colliderData || userData.colliderData;
+                    const scale = objData.scale || { x: 1, y: 1, z: 1 };
+                    const rot = objData.rotation || { x: 0, y: 0, z: 0 };
+                    
+                    const size = {
+                        x: colliderData.size.x * scale.x,
+                        y: colliderData.size.y * scale.y,
+                        z: colliderData.size.z * scale.z
+                    };
+                    
+                    const offset = new this.THREE.Vector3(
+                        colliderData.offset.x * scale.x,
+                        colliderData.offset.y * scale.y,
+                        colliderData.offset.z * scale.z
+                    );
+                    
+                    // Apply rotation to offset
+                    const euler = new this.THREE.Euler(rot.x, rot.y, rot.z);
+                    offset.applyEuler(euler);
+                    
+                    const center = {
+                        x: objData.position.x + offset.x,
+                        y: objData.position.y + offset.y,
+                        z: objData.position.z + offset.z
+                    };
+                    
+                    if (userData.colliderType === 'ramp') {
+                        this.game.colliders.push({
+                            type: 'ramp',
+                            x: center.x,
+                            z: center.z,
+                            rotation: objData.rotation.y,
+                            length: size.z,
+                            width: size.x,
+                            height: size.y,
+                            dirX: Math.sin(objData.rotation.y),
+                            dirZ: Math.cos(objData.rotation.y)
+                        });
+                    } else {
+                        this.game.colliders.push({
+                            type: 'box',
+                            min: { x: center.x - size.x/2, y: center.y - size.y/2, z: center.z - size.z/2 },
+                            max: { x: center.x + size.x/2, y: center.y + size.y/2, z: center.z + size.z/2 }
+                        });
+                    }
                 } else {
-                    this.game.colliders.push({
-                        type: 'box',
-                        min: { x: box.min.x, y: box.min.y, z: box.min.z },
-                        max: { x: box.max.x, y: box.max.y, z: box.max.z }
-                    });
+                    // Fallback to auto-fit from mesh bounds
+                    const box = new this.THREE.Box3().setFromObject(mesh);
+                    const size = box.getSize(new this.THREE.Vector3());
+                    const center = box.getCenter(new this.THREE.Vector3());
+                    
+                    if (userData.colliderType === 'ramp') {
+                        this.game.colliders.push({
+                            type: 'ramp',
+                            x: center.x,
+                            z: center.z,
+                            rotation: objData.rotation.y,
+                            length: size.z,
+                            width: size.x,
+                            height: size.y,
+                            dirX: Math.sin(objData.rotation.y),
+                            dirZ: Math.cos(objData.rotation.y)
+                        });
+                    } else {
+                        this.game.colliders.push({
+                            type: 'box',
+                            min: { x: box.min.x, y: box.min.y, z: box.min.z },
+                            max: { x: box.max.x, y: box.max.y, z: box.max.z }
+                        });
+                    }
                 }
             }
         }
@@ -728,8 +874,8 @@ class MapSystem {
         this.createBox(25, 3, -25, 6, 6, 6, buildingMat);
         this.createBox(-25, 3, 25, 6, 6, 6, buildingMat);
         
-        // Cover boxes
-        const covers = [
+        // Obstacles
+        const obstacles = [
             { x: 10, z: 10, w: 2, h: 1.5, d: 2 },
             { x: -10, z: -10, w: 2, h: 1.5, d: 2 },
             { x: 10, z: -10, w: 2, h: 1.5, d: 2 },
@@ -740,8 +886,8 @@ class MapSystem {
             { x: 0, z: -30, w: 6, h: 2, d: 2 }
         ];
         
-        for (const cover of covers) {
-            this.createBox(cover.x, cover.h / 2, cover.z, cover.w, cover.h, cover.d, metalMat);
+        for (const obstacle of obstacles) {
+            this.createBox(obstacle.x, obstacle.h / 2, obstacle.z, obstacle.w, obstacle.h, obstacle.d, metalMat);
         }
         
         // Arena walls
@@ -797,6 +943,13 @@ class MapSystem {
     
     createBox(x, y, z, w, h, d, material) {
         const geo = new this.THREE.BoxGeometry(w, h, d);
+        
+        // Apply prototype texture if available and material has no map
+        if (this.prototypeTexture && !material.map) {
+            material.map = this.prototypeTexture;
+            material.map.wrapS = material.map.wrapT = this.THREE.RepeatWrapping;
+        }
+        
         const mesh = new this.THREE.Mesh(geo, material);
         mesh.position.set(x, y, z);
         this.addMapObject(mesh);
@@ -827,6 +980,13 @@ class MapSystem {
         const rampLength = Math.sqrt(length * length + height * height);
         
         const geo = new this.THREE.BoxGeometry(width, 0.3, rampLength);
+        
+        // Apply prototype texture if available and material has no map
+        if (this.prototypeTexture && !material.map) {
+            material.map = this.prototypeTexture;
+            material.map.wrapS = material.map.wrapT = this.THREE.RepeatWrapping;
+        }
+
         const mesh = new this.THREE.Mesh(geo, material);
         mesh.position.set(x, height / 2, z);
         mesh.rotation.x = -rampAngle;
